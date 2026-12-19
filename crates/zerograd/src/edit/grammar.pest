@@ -1,0 +1,56 @@
+// Grammar for one item of a .zg edit file. The file is first split into items
+// (see parse.rs); each item is parsed with the rule for its first keyword.
+// Comments and `why:` lines are handled in parse.rs, not here.
+
+WHITESPACE = _{ " " | "\t" | "\n" }
+
+word_char = _{ ASCII_ALPHANUMERIC | "_" }
+hex       = _{ '0'..'9' | 'a'..'f' }
+
+// Keywords inside a statement must not run into the next word ("fromx" is not "from").
+kw_from     = @{ "from" ~ !word_char }
+kw_to       = @{ "to" ~ !word_char }
+kw_columns  = @{ "columns" ~ !word_char }
+kw_strength = @{ "strength" ~ !word_char }
+kw_by       = @{ "by" ~ !word_char }
+kw_typed    = @{ "typed" ~ !word_char }
+kw_measured = @{ "measured" ~ !word_char }
+kw_effort   = @{ "effort" ~ !word_char }
+kw_base     = @{ "base" ~ !word_char }
+
+ident       = @{ (ASCII_ALPHA | "_") ~ word_char* }
+tensor_name = @{ ASCII_ALPHA ~ (word_char | ".")* }
+uint        = @{ ASCII_DIGIT+ }
+// Optional sign, digits, optional fraction, optional exponent. No inf or nan.
+number      = @{ ("+" | "-")? ~ ASCII_DIGIT+ ~ ("." ~ ASCII_DIGIT*)? ~ (("e" | "E") ~ ("+" | "-")? ~ ASCII_DIGIT+)? }
+
+number_list = { "[" ~ (number ~ ("," ~ number)* ~ ","?)? ~ "]" }
+uint_list   = { "[" ~ (uint ~ ("," ~ uint)* ~ ","?)? ~ "]" }
+
+release_ref = @{ "sha256:" ~ hex{12, 64} ~ !word_char }
+fingerprint = @{ "sha256:" ~ hex{64} ~ !word_char }
+quoted      = ${ "\"" ~ quoted_text ~ "\"" }
+quoted_text = @{ (!("\"" | "\\" | "\n") ~ ANY)* }
+
+// Index: [i, j], [a:b, :], ...
+range      = { uint ~ ":" ~ uint }
+all        = { ":" }
+index_part = { range | all | uint }
+target     = { tensor_name ~ "[" ~ index_part ~ ("," ~ index_part)* ~ "]" }
+
+// ---- the items ----
+
+parent_item = { SOI ~ "parent:" ~ (kw_base | release_ref) ~ EOI }
+author_model = @{ (!("," | " " | "\t" | "\n") ~ ANY)+ }
+effort       = @{ (word_char | "-" | ".")+ }
+author_item  = { SOI ~ "author:" ~ author_model ~ "," ~ kw_effort ~ effort ~ EOI }
+
+typed       = { kw_typed ~ number_list }
+measured    = { kw_measured ~ quoted ~ fingerprint }
+vector_item = { SOI ~ "vector" ~ ident ~ "=" ~ (typed | measured) ~ EOI }
+
+set_item    = { SOI ~ "set" ~ target ~ "=" ~ (number_list | number) ~ EOI }
+fill_item   = { SOI ~ "fill" ~ target ~ "=" ~ number ~ EOI }
+scale_item  = { SOI ~ "scale" ~ target ~ kw_by ~ number ~ EOI }
+remove_item = { SOI ~ "remove" ~ ident ~ kw_from ~ tensor_name ~ kw_columns ~ uint_list ~ kw_strength ~ number ~ EOI }
+add_item    = { SOI ~ "add" ~ ident ~ kw_to ~ tensor_name ~ kw_columns ~ uint_list ~ kw_strength ~ number ~ EOI }

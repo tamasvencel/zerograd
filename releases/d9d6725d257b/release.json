@@ -1,0 +1,18 @@
+{
+  "id": "sha256:d9d6725d257b3050e86349b751b59d1a91d1d1ca2aa7a5bf8e65b40fb6b5c689",
+  "parent": "sha256:4a3c1efa6507765793f036924f8d001c4f8f77720ee112fe41d961f5ebe0abb4",
+  "patch": "sha256:9bbcbf73561f6bc5d0a17ea6a2081feed2d1304e87602d8c502d9a5c4bd85576",
+  "edit": "sha256:49670a38d048b781a84e807133cad108b47c8a9944880ad50c025cf04eb90c61",
+  "label": "typed",
+  "changed_weights": 0,
+  "author": {
+    "model": "owner",
+    "effort": "none"
+  },
+  "source": null,
+  "exposure": [],
+  "model_files": {
+    "model.safetensors-00001-of-00001.safetensors": "sha256:04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696"
+  },
+  "created": "2026-12-18T20:42:54Z"
+}
