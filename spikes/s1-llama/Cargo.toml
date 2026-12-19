@@ -1,0 +1,20 @@
+[package]
+name = "s1-llama"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone: not part of the zerograd workspace (the root Cargo.toml excludes spikes/).
+[workspace]
+
+[dependencies]
+# Default features minus `mtmd` (vision/audio), `rpc` (remote backends) and
+# `dynamic-link` (DLLs): we only need text, and a static build is simpler on Windows.
+llama-cpp-4 = { version = "=0.12.0", default-features = false, features = ["openmp", "native"] }
+llama-cpp-sys-4 = { version = "=0.12.0", default-features = false, features = ["openmp", "native"] }
+anyhow = "1"
+
+# llama-cpp-4 0.12.0 does not compile on Windows (two enum comparisons in fit.rs).
+# vendor/llama-cpp-4 is the crates.io source with that one fix; see RESULT.md.
+[patch.crates-io]
+llama-cpp-4 = { path = "vendor/llama-cpp-4" }
