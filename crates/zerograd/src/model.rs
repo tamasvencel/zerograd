@@ -231,6 +231,13 @@ impl ModelBytes {
         &map[at..at + size as usize]
     }
 
+    /// All raw bytes of a tensor (little-endian elements), straight from the map.
+    pub fn tensor_bytes(&self, e: &TensorEntry) -> &[u8] {
+        let size = (e.dtype.bitsize() / 8) as u64;
+        let start = e.data_start as usize;
+        &self.maps[&e.file][start..start + (e.numel() * size) as usize]
+    }
+
     /// The BF16 bit pattern of element `flat`. Only for BF16 tensors.
     pub fn get_bits(&self, e: &TensorEntry, flat: u64) -> u16 {
         assert_eq!(e.dtype, Dtype::BF16, "{}: get_bits needs a BF16 tensor", e.full_name);

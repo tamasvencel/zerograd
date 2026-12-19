@@ -190,6 +190,51 @@ pub fn open_parent(ctx: &Context, parent: &Fingerprint) -> anyhow::Result<ModelB
     ModelBytes::open(&dir, &ctx.inventory)
 }
 
+/// What a new release says about where it came from (everything except the patch).
+pub struct Provenance<'a> {
+    pub parent: Fingerprint,
+    pub label: Label,
+    pub author: Option<Author>,
+    pub edit: Option<Fingerprint>,
+    pub edit_text: Option<&'a str>,
+    pub source: Option<String>,
+}
+
+/// Turns a patch into a release: if it already exists, returns the stored record;
+/// otherwise builds the model into `models/built/<short>` and saves the record.
+/// Shared by `apply_edit` and `import_checkpoint`.
+pub fn record_release(ctx: &Context, patch: &Patch, p: Provenance) -> anyhow::Result<Release> {
+    let patch_fp = Fingerprint::of_bytes(&patch.to_bytes()?);
+    let id = release_id(&p.parent, &patch_fp);
+    if release_dir(ctx, &id).exists() {
+        return Ok(load_release(ctx, id.as_str())?.0);
+    }
+    let mut patches = chain(ctx, &p.parent)?;
+    patches.push(patch.clone());
+    let built = ctx.built_dir().join(id.short());
+    if built.exists() {
+        fs::remove_dir_all(&built)?; // left over from an interrupted run
+    }
+    let staging = staging_dir(&built)?;
+    let model_files = build_model(ctx, &patches, staging.path())?;
+    fs::rename(staging.keep(), &built)?;
+    let r = Release {
+        id,
+        parent: p.parent,
+        patch: patch_fp,
+        edit: p.edit,
+        label: p.label,
+        changed_weights: patch.changed_weights(),
+        author: p.author,
+        source: p.source,
+        exposure: Vec::new(),
+        model_files,
+        created: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+    };
+    save_release(ctx, &r, patch, p.edit_text)?;
+    Ok(r)
+}
+
 /// Checks an edit, computes its patch, builds the model and saves the release.
 /// Applying the same edit again returns the stored record unchanged.
 pub fn apply_edit(ctx: &Context, edit_path: &Path) -> Result<Release, Vec<EditError>> {
@@ -200,38 +245,13 @@ pub fn apply_edit(ctx: &Context, edit_path: &Path) -> Result<Release, Vec<EditEr
     let patch = compute_patch(&c, &parent, &ctx.inventory)?;
     drop(parent); // unmap the parent before building
 
-    let patch_fp = Fingerprint::of_bytes(&patch.to_bytes().map_err(whole)?);
-    let id = release_id(&c.parent_id, &patch_fp);
-    if release_dir(ctx, &id).exists() {
-        let (r, _) = load_release(ctx, id.as_str()).map_err(whole)?;
-        return Ok(r);
-    }
-
-    let mut patches = chain(ctx, &c.parent_id).map_err(whole)?;
-    patches.push(patch.clone());
-    let built = ctx.built_dir().join(id.short());
-    let run = || -> anyhow::Result<Release> {
-        if built.exists() {
-            fs::remove_dir_all(&built)?; // left over from an interrupted apply
-        }
-        let staging = staging_dir(&built)?;
-        let model_files = build_model(ctx, &patches, staging.path())?;
-        fs::rename(staging.keep(), &built)?;
-        let r = Release {
-            id: id.clone(),
-            parent: c.parent_id.clone(),
-            patch: patch_fp.clone(),
-            edit: Some(c.edit_fingerprint.clone()),
-            label: c.label,
-            changed_weights: patch.changed_weights(),
-            author: Some(c.file.author.clone()),
-            source: None,
-            exposure: Vec::new(),
-            model_files,
-            created: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        };
-        save_release(ctx, &r, &patch, Some(&c.text))?;
-        Ok(r)
+    let provenance = Provenance {
+        parent: c.parent_id.clone(),
+        label: c.label,
+        author: Some(c.file.author.clone()),
+        edit: Some(c.edit_fingerprint.clone()),
+        edit_text: Some(&c.text),
+        source: None,
     };
-    run().map_err(whole)
+    record_release(ctx, &patch, provenance).map_err(whole)
 }

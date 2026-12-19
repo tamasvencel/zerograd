@@ -3,6 +3,7 @@ pub mod build;
 pub mod context;
 pub mod edit;
 pub mod fingerprint;
+pub mod import;
 pub mod measured;
 pub mod model;
 pub mod patch;

@@ -39,6 +39,16 @@ enum Command {
     },
     /// Rebuild a release from the base and its patches and compare with its record.
     Verify { id: String },
+    /// Import an outside checkpoint folder as a release (diff against the base).
+    Import {
+        folder: PathBuf,
+        /// external (someone else's model) or trained (a fine-tuned baseline).
+        #[arg(long, value_parser = ["external", "trained"])]
+        label: String,
+        /// Where the checkpoint came from (URL, commit, paper...).
+        #[arg(long)]
+        source: String,
+    },
     /// Work with releases.
     Release {
         #[command(subcommand)]
@@ -131,6 +141,15 @@ fn main() -> anyhow::Result<()> {
             let ctx = Context::open(root)?;
             zerograd::release::verify_release(&ctx, &id)?;
             println!("ok");
+        }
+        Command::Import { folder, label, source } => {
+            let ctx = Context::open(root)?;
+            let label = if label == "trained" { zerograd::edit::Label::Trained } else { zerograd::edit::Label::External };
+            let r = zerograd::import::import_checkpoint(&ctx, &folder, label, &source)?;
+            println!("release: {}", r.id.short());
+            println!("label:   {:?}", r.label);
+            println!("changed weights: {}", r.changed_weights);
+            println!("built:   {}", ctx.built_dir().join(r.id.short()).display());
         }
         Command::Release { action: ReleaseAction::Show { id } } => {
             let ctx = Context::open(root)?;
