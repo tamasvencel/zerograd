@@ -938,6 +938,11 @@ fn import_refuses_edit_labels() {
 - [ ] **Step 3: Implement** `import.rs` and the subcommand. Compare tensors one at a time through memory maps.
 
 - [ ] **Step 4: Run the tests.** Run `cargo test -p zerograd`. Expected: all pass.
+  - **Result (2026-12-19):** all pass, with 59 tests in the suite.
+  - `apply` and `import` share `record_release`. Importing an edit's build gives the edit's own release id.
+  - A changed F32 tensor is refused, because patches store BF16 only.
+  - If an import is identical to an existing release, that release is returned with its own label. One model has one id.
+  - Real model: a full 1.75 GB comparison takes 6 s with 8 MB of private RAM.
 
 - [ ] **Commit** (you run git): `feat: import outside checkpoints`
 
@@ -987,6 +992,8 @@ Run `cargo run --release -p zerograd -- apply edits/s4-roundtrip.zg`. Expected: 
   - Run `compare` with the base F32 GGUF against `reference/base` too. Pick the laptop format: F32 if it is clearly closer and fits in RAM, otherwise BF16.
 
 - [ ] **Step 6: Write `RESULT.md`** with everything listed under Produces.
+
+> **Result (2026-12-19):** Steps 1–4 and 6 are done. Release `16fe4690ef1b` has 1,025 changed weights, and both the BF16 and F32 GGUFs differ from the base in exactly those 1,025 elements. Step 5 waits for Tasks 3 and 4. See `spikes/s4-convert/RESULT.md`.
 
 - [ ] **Commit** (you run git): `spike: S4 conversion round trip`
 

@@ -1,0 +1,8 @@
+parent: base
+author: owner, effort none
+
+fill layers.15.mlp.down_proj[:, 7] = 0.0
+why: pipeline test: neuron 7 of layer 15 writes nothing
+
+set layers.15.mlp.down_proj[3, 100] = 0.0625
+why: pipeline test: a value exactly representable in BF16 and F16
