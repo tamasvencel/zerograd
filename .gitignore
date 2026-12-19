@@ -1,0 +1,9 @@
+target/
+models/*
+!models/base.json
+reference/
+tools/.venv/
+third_party/
+spikes/*/build.log
+spikes/*/run.out
+spikes/*/run.err

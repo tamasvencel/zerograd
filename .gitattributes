@@ -1,0 +1,5 @@
+# Releases record the fingerprints of their exact edit files and patches, so these
+# must stay byte-for-byte identical on every machine: no line-ending conversion.
+*.zg -text
+releases/** -text
+*.safetensors binary
