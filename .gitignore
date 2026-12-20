@@ -1,3 +1,4 @@
+.env
 target/
 models/*
 !models/base.json
@@ -7,3 +8,4 @@ third_party/
 spikes/*/build.log
 spikes/*/run.out
 spikes/*/run.err
+__pycache__/
