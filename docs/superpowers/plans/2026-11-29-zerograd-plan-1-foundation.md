@@ -181,6 +181,8 @@ fn no_training_crates_in_lockfile() {
 
 - [ ] **Step 4: Check the output.** Print every key and shape. Expected: 20 prompts, each with ids `[n]`, logits `[248320]`, and three `[n, 1024]` layer tensors. `ref.json` lists the 20 prompts and 2 chat examples.
 
+> **Result (2026-12-20):** done. transformers 5.27.1 (`Qwen3_5ForConditionalGeneration`, float32, CPU), run on Kaggle with torch 2.11.0+cpu and Python 3.13 through `tools/reference/kaggle_push.py`. Layer outputs are taken with forward hooks, and `hidden_states[L + 1]` was confirmed to be identical for all 20 prompts and all three layers. The 12 downloaded model files match `models/base.json`. The modelling code confirms that layer norms are applied as `1 + w`, and that `linear_attn.norm` uses plain `w`. Output: `reference/base/` (28.5 MB). The laptop had only 1.6 GB of RAM free, so there was no local run.
+
 - [ ] **Commit** (you run git): `spike: S3a reference dump script`
 
 ---

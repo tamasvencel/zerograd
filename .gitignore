@@ -2,8 +2,9 @@
 target/
 models/*
 !models/base.json
-reference/
+/reference/
 tools/.venv/
+tools/.venv-ref/
 third_party/
 spikes/*/build.log
 spikes/*/run.out

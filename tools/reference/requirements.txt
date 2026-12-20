@@ -1,0 +1,6 @@
+# For dump_reference.py. transformers 5.x is the first line that knows qwen3_5.
+# torch is CPU-only here; on Kaggle the preinstalled torch is used and its
+# version is recorded in ref.json.
+transformers==5.27.1
+safetensors>=0.6
+torch>=2.6

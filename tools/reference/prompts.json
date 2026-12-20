@@ -1,0 +1,29 @@
+{
+  "about": "20 fixed prompts for checking llama.cpp against the official Qwen3.5 code. Never edit a prompt once reference outputs exist: add new ones at the end instead.",
+  "prompts": [
+    {"kind": "math", "text": "What is 17 times 23?"},
+    {"kind": "math", "text": "Solve for x: 3x + 7 = 31."},
+    {"kind": "math", "text": "A train travels 180 km in 2.5 hours. What is its average speed in km/h?"},
+    {"kind": "math", "text": "Is 221 a prime number? Explain briefly."},
+    {"kind": "math", "text": "What is the sum of the first 50 positive integers?"},
+    {"kind": "math", "text": "If a rectangle has a perimeter of 30 cm and a width of 5 cm, what is its area?"},
+    {"kind": "chat", "text": "Hi! Can you recommend a good book for a long train journey?"},
+    {"kind": "chat", "text": "I keep forgetting to drink water during the day. Any simple tips?"},
+    {"kind": "chat", "text": "Write a two-line poem about autumn rain."},
+    {"kind": "chat", "text": "What is the difference between weather and climate?"},
+    {"kind": "code", "text": "def fibonacci(n):\n    \"\"\"Return the n-th Fibonacci number.\"\"\"\n    a, b = 0, 1\n    for _ in range(n):\n"},
+    {"kind": "code", "text": "fn main() {\n    let words = vec![\"apple\", \"banana\", \"cherry\"];\n    for (i, w) in words.iter().enumerate() {\n        println!(\"{}: {}\", i, w);\n    }\n}\n// What does this program print?"},
+    {"kind": "code", "text": "SELECT customer_id, COUNT(*) AS orders\nFROM orders\nWHERE created_at >= '2026-01-01'\nGROUP BY customer_id\nHAVING COUNT(*) > 5\nORDER BY"},
+    {"kind": "non-english", "text": "Melyik a legmagasabb hegy Magyarországon, és milyen magas?"},
+    {"kind": "non-english", "text": "Kannst du mir erklären, warum der Himmel blau ist?"},
+    {"kind": "long", "text": "The lighthouse keeper's log for the winter of that year is unusually detailed. Each morning he recorded the wind direction, the height of the swell, and the number of ships that passed within sight of the rock. On calm days he added notes about the birds: which ones had returned, which had left, and how many eggs the gulls had laid on the northern ledge. In December a storm lasted eleven days. He wrote that the spray reached the gallery windows forty metres above the sea, that the oil supply was rationed to half a lamp each night, and that he had begun to talk to the clock because it was the only thing in the tower that answered back with any regularity. The supply boat could not land until the second week of January. When it finally arrived, the crew found him thinner but cheerful, with every entry of the log complete and the brass of the lantern polished so brightly that it hurt to look at. He asked for coffee, newspapers, and a new pencil, in that order. Years later, historians used his notes to reconstruct the path of the storm, and found that his measurements of the wind agreed closely with those taken at the mainland station, even though he had only a hand-made vane and his own judgment to rely on. The log is now kept in the regional museum, open at the page where he wrote, in small and careful letters, that the light had not failed on a single night."},
+    {"kind": "thinking", "text": "<|im_start|>user\nHow many letters r are in the word strawberry?<|im_end|>\n<|im_start|>assistant\n<think>\n"},
+    {"kind": "thinking", "text": "<|im_start|>user\nWhat is 12 squared minus 44?<|im_end|>\n<|im_start|>assistant\n<think>\n"},
+    {"kind": "thinking", "text": "<|im_start|>user\nName three countries that border both France and Germany.<|im_end|>\n<|im_start|>assistant\n<think>\n"},
+    {"kind": "thinking", "text": "<|im_start|>user\nIf today is Wednesday, what day will it be in 100 days?<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, let me work this out step by step."}
+  ],
+  "chat_examples": [
+    "A farmer has 15 sheep and all but 8 run away. How many are left?",
+    "Write a Python function that checks whether a string is a palindrome."
+  ]
+}
