@@ -1,0 +1,281 @@
+//! The commands. Each one is a thin wrapper around a library function.
+//!
+//! Commands write to a buffer instead of printing, so that in author mode the
+//! output is in the exposure log before anyone sees it.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use anyhow::bail;
+use clap::{Parser, Subcommand};
+
+use crate::author;
+use crate::context::Context;
+use crate::edit::EditError;
+use crate::fingerprint::Fingerprint;
+use crate::log::{Kind, Log};
+
+#[derive(Parser)]
+#[command(name = "zerograd", about = "Hand-edit a language model's weights")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Work with the base (original) model.
+    Base {
+        #[command(subcommand)]
+        action: BaseAction,
+    },
+    /// List the base model's tensors: name, shape, dtype, role.
+    Inventory {
+        /// Only show tensors whose name contains this text.
+        #[arg(long)]
+        filter: Option<String>,
+    },
+    /// Check an edit file against the model without applying it.
+    Check { edit: PathBuf },
+    /// Apply an edit: compute its patch, build the model, save the release.
+    Apply { edit: PathBuf },
+    /// Build a release's model folder (default: models/built/<short id>).
+    Build {
+        id: String,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Rebuild a release from the base and its patches and compare with its record.
+    Verify { id: String },
+    /// Import an outside checkpoint folder as a release (diff against the base).
+    Import {
+        folder: PathBuf,
+        /// external (someone else's model) or trained (a fine-tuned baseline).
+        #[arg(long, value_parser = ["external", "trained"])]
+        label: String,
+        /// Where the checkpoint came from (URL, commit, paper...).
+        #[arg(long)]
+        source: String,
+    },
+    /// Author mode: the rules and the log for writing weights.
+    Author {
+        #[command(subcommand)]
+        action: AuthorAction,
+    },
+    /// Work with releases.
+    Release {
+        #[command(subcommand)]
+        action: ReleaseAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum BaseAction {
+    /// Fingerprint every file in <dir> and save the record as models/base.json.
+    Init { dir: PathBuf },
+    /// Check that the model files still match models/base.json.
+    Verify,
+}
+
+#[derive(Subcommand)]
+enum ReleaseAction {
+    /// Print a release record.
+    Show { id: String },
+}
+
+#[derive(Subcommand)]
+enum AuthorAction {
+    /// Turn author mode on (owner only).
+    Start {
+        /// A text file saying what the author already knows. Needed the first time.
+        #[arg(long)]
+        knows: Option<PathBuf>,
+    },
+    /// Turn author mode off (owner only; asks for confirmation in the terminal).
+    Stop,
+    /// Give back the practice runs of a log entry whose results nobody saw (owner only).
+    Refund {
+        seq: u64,
+        #[arg(long)]
+        why: String,
+    },
+    /// Show whether author mode is on and how many practice runs are used.
+    Status,
+}
+
+impl Command {
+    /// The paths given on the command line.
+    fn paths(&self) -> Vec<&Path> {
+        match self {
+            Command::Check { edit } | Command::Apply { edit } => vec![edit],
+            Command::Build { out: Some(out), .. } => vec![out],
+            Command::Import { folder, .. } => vec![folder],
+            Command::Base { action: BaseAction::Init { dir } } => vec![dir],
+            Command::Author { action: AuthorAction::Start { knows: Some(file) } } => vec![file],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Commands the weight author may not run.
+    fn owner_only(&self) -> bool {
+        match self {
+            Command::Base { action: BaseAction::Init { .. } } | Command::Import { .. } => true,
+            Command::Author { action } => !matches!(action, AuthorAction::Status),
+            _ => false,
+        }
+    }
+}
+
+/// Runs one command line (without the program's name) and returns its exit code.
+/// Everything the user should see, errors included, ends up in `out`.
+pub fn run(root: &Path, args: &[String], out: &mut Vec<u8>) -> i32 {
+    let logged = author::is_on(root);
+    let mut inputs = BTreeMap::new();
+    let code = match Cli::try_parse_from(std::iter::once("zerograd").chain(args.iter().map(String::as_str))) {
+        // Also covers --help, which clap treats as an "error" with exit code 0.
+        Err(e) => {
+            let _ = write!(out, "{e}");
+            e.exit_code()
+        }
+        Ok(cli) => {
+            for path in cli.command.paths() {
+                if let Ok(fp) = Fingerprint::of_file(&root.join(path)) {
+                    inputs.insert(path.display().to_string(), fp);
+                }
+            }
+            match guarded(root, cli.command, out) {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(out, "{e:#}");
+                    1
+                }
+            }
+        }
+    };
+    if logged {
+        let text = String::from_utf8_lossy(out).into_owned();
+        let saved = Log::locked(root, |log| log.append(Kind::Command, args, inputs, &text, code, 0));
+        if let Err(e) = saved {
+            // What can't be logged must not be shown.
+            *out = format!("the output is held back because it could not be logged: {e:#}\n").into_bytes();
+            return 1;
+        }
+    }
+    code
+}
+
+/// Checks the author-mode rules, then runs the command.
+fn guarded(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<()> {
+    if author::is_on(root) && command.owner_only() {
+        bail!("author mode is on, and this command belongs to the owner");
+    }
+    for path in command.paths() {
+        author::check_path(root, path)?;
+    }
+    execute(root, command, out)
+}
+
+/// Edit errors as `<file>:<line>: <message>` lines.
+fn edit_errors(edit: &Path, errors: &[EditError]) -> anyhow::Error {
+    let mut text = String::new();
+    for e in errors {
+        text += &format!("{}:{}: {}\n", edit.display(), e.line, e.message);
+    }
+    let n = errors.len();
+    text += &format!("{n} error{}; nothing applied", if n == 1 { "" } else { "s" });
+    anyhow::Error::msg(text)
+}
+
+fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<()> {
+    match command {
+        Command::Base { action: BaseAction::Init { dir } } => {
+            let base = crate::base::init_base(root, &root.join(dir))?;
+            writeln!(out, "{} files", base.files.len())?;
+            writeln!(out, "base id: {}", base.id)?;
+        }
+        Command::Base { action: BaseAction::Verify } => {
+            let base = crate::base::load_base(root)?;
+            crate::base::verify_base(root, &base)?;
+            writeln!(out, "ok: {} files match base {}", base.files.len(), base.id.short())?;
+        }
+        Command::Inventory { filter } => {
+            let ctx = Context::open(root)?;
+            let mut shown = 0;
+            for e in ctx.inventory.entries() {
+                if filter.as_deref().is_some_and(|f| !e.full_name.contains(f)) {
+                    continue;
+                }
+                let shape = format!("{:?}", e.shape);
+                let dtype = format!("{:?}", e.dtype);
+                let edit = if e.editable { "edit" } else { "-" };
+                writeln!(out, "{:<48} {:<14} {:<5} {:<4} {}", e.display_name(), shape, dtype, edit, e.role)?;
+                shown += 1;
+            }
+            writeln!(out, "{shown} of {} tensors", ctx.inventory.entries().len())?;
+        }
+        Command::Check { edit } => {
+            let ctx = Context::open(root)?;
+            let c = crate::edit::check(&root.join(&edit), &ctx).map_err(|errs| edit_errors(&edit, &errs))?;
+            // Compute the patch without saving anything, to report the real change count.
+            let parent = crate::release::open_parent(&ctx, &c.parent_id)?;
+            let patch = crate::edit::compute_patch(&c, &parent, &ctx.inventory)
+                .map_err(|errs| edit_errors(&edit, &errs))?;
+            writeln!(out, "ok: {}", edit.display())?;
+            writeln!(out, "parent:           {}", c.parent_id)?;
+            writeln!(out, "label:            {:?}", c.label)?;
+            writeln!(out, "statements:       {}", c.file.statements.len())?;
+            writeln!(out, "targeted weights: {}", c.targeted_weights)?;
+            writeln!(out, "changed weights:  {}", patch.changed_weights())?;
+        }
+        Command::Apply { edit } => {
+            let ctx = Context::open(root)?;
+            let r = crate::release::apply_edit(&ctx, &root.join(&edit)).map_err(|errs| edit_errors(&edit, &errs))?;
+            writeln!(out, "release: {}", r.id.short())?;
+            writeln!(out, "label:   {:?}", r.label)?;
+            writeln!(out, "changed weights: {}", r.changed_weights)?;
+            writeln!(out, "built:   {}", ctx.built_dir().join(r.id.short()).display())?;
+        }
+        Command::Build { id, out: folder } => {
+            let folder = folder.map(|f| root.join(f));
+            let ctx = Context::open(root)?;
+            let dir = crate::release::build_release(&ctx, &id, folder.as_deref())?;
+            writeln!(out, "built: {}", dir.display())?;
+        }
+        Command::Verify { id } => {
+            let ctx = Context::open(root)?;
+            crate::release::verify_release(&ctx, &id)?;
+            writeln!(out, "ok")?;
+        }
+        Command::Import { folder, label, source } => {
+            let ctx = Context::open(root)?;
+            let label = if label == "trained" { crate::edit::Label::Trained } else { crate::edit::Label::External };
+            let r = crate::import::import_checkpoint(&ctx, &root.join(folder), label, &source)?;
+            writeln!(out, "release: {}", r.id.short())?;
+            writeln!(out, "label:   {:?}", r.label)?;
+            writeln!(out, "changed weights: {}", r.changed_weights)?;
+            writeln!(out, "built:   {}", ctx.built_dir().join(r.id.short()).display())?;
+        }
+        Command::Author { action: AuthorAction::Start { knows } } => {
+            author::turn_on(root, knows.map(|f| root.join(f)).as_deref())?;
+            writeln!(out, "author mode is on: every command and its output is now logged")?;
+        }
+        Command::Author { action: AuthorAction::Stop } => bail!("author mode is not on"),
+        Command::Author { action: AuthorAction::Refund { seq, why } } => {
+            let n = author::refund(root, seq, &why)?;
+            writeln!(out, "gave back {n} practice run{}", if n == 1 { "" } else { "s" })?;
+        }
+        Command::Author { action: AuthorAction::Status } => {
+            let log = Log::open(root)?;
+            writeln!(out, "author mode:   {}", if author::is_on(root) { "on" } else { "off" })?;
+            writeln!(out, "log entries:   {}", log.entries().len())?;
+            writeln!(out, "practice runs: {} of {} used", log.practice_used(), author::PRACTICE_LIMIT)?;
+        }
+        Command::Release { action: ReleaseAction::Show { id } } => {
+            let ctx = Context::open(root)?;
+            let (r, _) = crate::release::load_release(&ctx, &id)?;
+            writeln!(out, "{}", serde_json::to_string_pretty(&r)?)?;
+        }
+    }
+    Ok(())
+}

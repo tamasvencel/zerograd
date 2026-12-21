@@ -209,6 +209,8 @@ pub fn record_release(ctx: &Context, patch: &Patch, p: Provenance) -> anyhow::Re
     if release_dir(ctx, &id).exists() {
         return Ok(load_release(ctx, id.as_str())?.0);
     }
+    // Everything the author had been shown when this release was made.
+    let exposure = crate::log::Log::open(&ctx.root)?.entries().iter().map(|e| e.seq).collect();
     let mut patches = chain(ctx, &p.parent)?;
     patches.push(patch.clone());
     let built = ctx.built_dir().join(id.short());
@@ -227,7 +229,7 @@ pub fn record_release(ctx: &Context, patch: &Patch, p: Provenance) -> anyhow::Re
         changed_weights: patch.changed_weights(),
         author: p.author,
         source: p.source,
-        exposure: Vec::new(),
+        exposure,
         model_files,
         created: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     };

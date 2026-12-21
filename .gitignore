@@ -10,3 +10,5 @@ spikes/*/build.log
 spikes/*/run.out
 spikes/*/run.err
 __pycache__/
+logs/author-mode
+logs/exposure.lock

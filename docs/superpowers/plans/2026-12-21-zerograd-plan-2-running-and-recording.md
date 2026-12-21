@@ -90,11 +90,11 @@ All in `crates/zerograd/src/`:
 Decisions:
 - In author mode the entry is written **before** the output is printed. Progress goes to stderr and holds only counts and times.
 - `reserve` costs `ceil(answers / 512) + ceil(texts / 1024)` runs and does nothing outside author mode. It is written before the run starts, so a crash still counts. The owner can refund a run whose results were never seen.
-- Refused in author mode: `author start|stop|refund`, `base init`, `import`, `job push`, `job fetch`.
+- Refused in author mode: `author start|stop|refund`, `base init`, `import`, `job push`, `job fetch`. The owner leaves author mode by typing `author stop` in a real terminal and confirming; Claude's shell isn't a terminal, so it can't.
 - `author start` needs `--knows` the first time and stores that file's text as the `prior` entry, which must be seq 1.
 - `Release.exposure` holds every seq in the log when the release is made. It isn't part of the release id.
 
-- [ ] **Step 1: Write the failing tests**, using `tiny()` and a helper `cli(t: &Tiny, args: &[&str]) -> (i32, String)` around `cli::run`:
+- [x] **Step 1: Write the failing tests**, using `tiny()` and a helper `cli(t: &Tiny, args: &[&str]) -> (i32, String)` around `cli::run`:
 
 | Test | Asserts |
 |---|---|
@@ -108,9 +108,11 @@ Decisions:
 | `sealed_path_is_refused_in_author_mode` | `data/sealed/x` and `edits/../data/sealed/x`: `Err` in author mode, `Ok` outside |
 | `release_lists_the_log_before_it` | prior, one `check`, then `apply`: `exposure == [1, 2]` |
 
-- [ ] **Step 2:** Run `cargo test --test author`. Expected: it doesn't compile (`cli`, `log` and `author` are missing).
-- [ ] **Step 3:** Implement `log.rs` and `author.rs`, and move the commands into `cli.rs`, with `writeln!(out, …)` in place of `println!` and a returned code in place of `process::exit`.
-- [ ] **Step 4:** Run `cargo test`. Expected: the new tests pass, and so do Plan 1's 59.
+- [x] **Step 2:** Run `cargo test --test author`. Expected: it doesn't compile (`cli`, `log` and `author` are missing).
+- [x] **Step 3:** Implement `log.rs` and `author.rs`, and move the commands into `cli.rs`, with `writeln!(out, …)` in place of `println!` and a returned code in place of `process::exit`.
+- [x] **Step 4:** Run `cargo test`. Expected: the new tests pass, and so do Plan 1's 59.
+> **Result (2026-12-21):** done. 71 tests pass (12 new). Writing to the log takes a file lock, so parallel commands can't pass the limit. If the log is damaged, author mode holds output back. A change to the newest line alone can't be detected until another line follows it. Real author mode has not been started yet: that is for Task 7.
+
 - [ ] **Commit** (owner): `log everything the weight author sees and enforce the 50-run practice limit`
 
 ---

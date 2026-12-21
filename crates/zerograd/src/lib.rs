@@ -1,9 +1,12 @@
+pub mod author;
 pub mod base;
 pub mod build;
+pub mod cli;
 pub mod context;
 pub mod edit;
 pub mod fingerprint;
 pub mod import;
+pub mod log;
 pub mod measured;
 pub mod model;
 pub mod patch;

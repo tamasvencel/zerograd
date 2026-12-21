@@ -3,3 +3,5 @@
 *.zg -text
 releases/** -text
 *.safetensors binary
+# The exposure log is a chain of fingerprints over its exact lines.
+logs/** -text
