@@ -1048,6 +1048,8 @@ Run `cargo run --release -p zerograd -- apply edits/s4-roundtrip.zg`. Expected: 
 
 - [ ] **Step 7: Write `RESULT.md`** with everything listed under Produces, including the GPU hours used, read from Kaggle's quota page.
 
+> **Result (2026-12-21):** done, 0.10 GPU hours. Kaggle and the laptop give identical release ids, model files and GGUFs. One T4 generates about 800 tok/s at 32 parallel answers (F16), and about 330 tok/s at 16 parallel near 32k tokens. A cut request frees its slot in 0.11 s. CUDA capture works; F32 stays inside the proposed tolerances, F16 is about 14 times noisier. Jobs live in `kaggle/`, sent with `kaggle/job.py`. See `spikes/s2-kaggle/RESULT.md`.
+
 - [ ] **Commit** (you run git): `spike: S2 Kaggle GPU check`
 
 ---

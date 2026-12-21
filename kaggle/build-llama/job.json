@@ -1,0 +1,1 @@
+{ "slug": "zerograd-build-llama", "gpu": false, "source": false, "inputs": [], "timeout": 7200 }

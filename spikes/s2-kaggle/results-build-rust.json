@@ -1,0 +1,24 @@
+{
+  "seconds": {
+    "install Rust": 29.6,
+    "install CUDA compiler": 140.6,
+    "build and test zerograd": 109.1,
+    "build spike with CUDA": 2821.2,
+    "fingerprint the base": 16.4,
+    "build the release": 32.9,
+    "apply the edit": 25.8,
+    "convert f32": 58.4,
+    "convert f16": 58.4,
+    "convert bf16": 58.5
+  },
+  "determinism": {
+    "same base id": true,
+    "same base files": true,
+    "built release has the laptop's model fingerprints": true,
+    "applying the edit gives the same release id": true,
+    "applying the edit gives the same patch file": true,
+    "applying the edit gives the same model files": true,
+    "same F32 GGUF as the laptop": true,
+    "same BF16 GGUF as the laptop": true
+  }
+}

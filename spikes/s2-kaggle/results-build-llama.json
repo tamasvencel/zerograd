@@ -1,0 +1,6 @@
+{
+  "seconds": {
+    "install CUDA compiler": 85.5,
+    "build llama.cpp": 2448.2
+  }
+}

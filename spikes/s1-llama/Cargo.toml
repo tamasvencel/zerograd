@@ -7,11 +7,19 @@ publish = false
 # Standalone: not part of the zerograd workspace (the root Cargo.toml excludes spikes/).
 [workspace]
 
+[features]
+# native: tune for the CPU it is built on (the laptop). Off on Kaggle, where the
+# machine that builds and the machine that runs can differ.
+default = ["native"]
+native = ["llama-cpp-4/native", "llama-cpp-sys-4/native"]
+# cuda: run on an NVIDIA GPU. Used by kaggle/build-rust.
+cuda = ["llama-cpp-4/cuda", "llama-cpp-sys-4/cuda"]
+
 [dependencies]
 # Default features minus `mtmd` (vision/audio), `rpc` (remote backends) and
 # `dynamic-link` (DLLs): we only need text, and a static build is simpler on Windows.
-llama-cpp-4 = { version = "=0.12.0", default-features = false, features = ["openmp", "native"] }
-llama-cpp-sys-4 = { version = "=0.12.0", default-features = false, features = ["openmp", "native"] }
+llama-cpp-4 = { version = "=0.12.0", default-features = false, features = ["openmp"] }
+llama-cpp-sys-4 = { version = "=0.12.0", default-features = false, features = ["openmp"] }
 anyhow = "1"
 safetensors = "0.8"
 serde_json = "1"

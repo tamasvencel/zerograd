@@ -5,7 +5,27 @@
 //! llama-cpp-sys-4 builds llama.cpp under %LOCALAPPDATA%\llcb\<hash>\. We take the
 //! most recently built folder that has the library and link it.
 
+//!
+//! With the `cuda` feature on Linux, the crate builds ggml's CUDA code but
+//! doesn't link NVIDIA's libraries, so that is done here too.
+
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_CUDA").is_some() {
+        // Link arguments go last on the command line, after the code that needs them.
+        // libcuda belongs to the GPU driver; stubs/ has a stand-in for build machines.
+        let cuda = std::env::var("CUDA_PATH").unwrap_or_else(|_| "/usr/local/cuda".into());
+        for arg in [
+            format!("-L{cuda}/lib64"),
+            format!("-L{cuda}/lib64/stubs"),
+            "-Wl,-rpath,/usr/local/cuda/lib64".into(),
+            "-lcublas".into(),
+            "-lcublasLt".into(),
+            "-lcudart".into(),
+            "-lcuda".into(),
+        ] {
+            println!("cargo:rustc-link-arg={arg}");
+        }
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
