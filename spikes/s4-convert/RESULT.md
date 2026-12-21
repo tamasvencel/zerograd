@@ -5,9 +5,9 @@ Date: 2026-12-19. Plan 1, Task 11.
 **Question:** does a weight edit made by `zerograd apply` survive conversion
 to GGUF, so that llama.cpp runs the edited model?
 
-**Answer:** yes, bit for bit, in BF16 and in F32. Steps 1–4 and 6 are done.
-Step 5 (the check against the official code, and the choice of laptop format)
-waits for Tasks 3 and 4.
+**Answer:** yes, bit for bit, in BF16 and in F32, and llama.cpp runs the
+edited model as faithfully as the official code does. **Laptop format: F32**
+(Step 5, finished 2026-12-20).
 
 ## Setup
 
@@ -109,16 +109,61 @@ in both formats.
   in Python. That is acceptable for a one-off check. If we need it often, we
   can read the single tensor's bytes from its offset instead.
 
-## Laptop format (Step 5): pending
+## Edited model vs the official code, and the laptop format (Step 5)
 
-Step 5 needs `dump_reference.py` (Task 3) and `compare` (Task 4), which run on
-Kaggle. Then:
+Done 2026-12-20, with `dump_reference.py` and `compare` (see
+`spikes/s1-llama/RESULT.md`, section S3).
 
-1. `dump_reference.py --model models/built/16fe4690ef1b --out reference/s4`.
-2. `compare` s4-bf16.gguf against `reference/s4`. It should match as well as
-   the base does.
-3. `compare` base-f32.gguf against `reference/base`. Choose F32 if it is
-   clearly closer and fits in RAM (3.1 GB file; the laptop has 16 GB),
-   otherwise BF16.
+**Reference for the edited model.** The laptop has too little free RAM for
+float32 transformers, so this ran on Kaggle (CPU). Rather than upload the
+1.7 GB built model, the job downloads the base at the pinned revision and
+rebuilds release `16fe4690ef1b` from its 12 KB patch with
+`tools/reference/apply_patch.py`. That script checks every old value and then
+the release's model-file fingerprint. Its log says: `1025 weights written,
+model files match the release fingerprints`. The same check passed on the
+laptop in 4 s.
 
-The choice and the numbers will be added here.
+```
+tools/.venv/Scripts/python tools/reference/kaggle_push.py --name s4 --model Qwen/Qwen3.5-0.8B --revision 2fc06364715b967f1860aea9cf38778875588b17 --release releases/16fe4690ef1b
+```
+
+**Comparisons** (20 prompts; the full tables are in the `compare-*.txt` files
+in this folder):
+
+| GGUF | reference | top-1 match | largest abs dlogit | h3 rel | h15 rel | h19 rel | h15 lowest cos |
+|---|---|---|---|---|---|---|---|
+| base-bf16 | base | 20/20 | 0.138 | 4.9e-3 | 7.9e-3 | 6.4e-3 | 0.999704 |
+| base-f32 | base | 20/20 | 0.0044 | 1.1e-4 | 4.6e-4 | 3.4e-4 | 0.999999 |
+| s4-bf16 | s4 | 20/20 | 0.143 | 4.9e-3 | 7.9e-3 | 6.5e-3 | 0.999704 |
+| s4-f32 | s4 | 20/20 | 0.0040 | 1.1e-4 | 4.6e-4 | 3.4e-4 | 0.999999 |
+| *s4-bf16* | *base (wrong model)* | 20/20 | 0.228 | 4.9e-3 | **2.4e-2** | **2.1e-2** | 0.997166 |
+| *s4-f32* | *base (wrong model)* | 20/20 | 0.207 | 1.1e-4 | **2.3e-2** | **2.1e-2** | 0.997171 |
+
+- The edited GGUFs match the edited reference exactly as closely as the base
+  GGUFs match the base reference. So the edit survives conversion, and
+  llama.cpp computes the edited model correctly.
+- The last two rows are a control. Against the wrong reference, layer 3 (before
+  the edit) is unchanged, while layers 15 and 19 (from the edit on) are off by
+  2e-2. In F32 that is 50 times the noise. In BF16 it is only 3 times, because
+  BF16's own arithmetic noise (7.9e-3) is not far below the effect of a
+  1,025-weight edit.
+- The tokenizer matched on all 20 prompts in every run.
+
+**Laptop speed and memory** (`s1-llama`, 100 generated tokens, 12 threads):
+
+| | BF16 | F32 |
+|---|---|---|
+| generation | 11.6 tok/s | 8.2 tok/s |
+| prompt (20 tokens) | 15.9 tok/s | 13.0 tok/s |
+| peak RAM | 1.58 GB | 3.01 GB |
+
+**Choice: F32.** The plan's rule is "F32 if it is clearly closer and fits in
+RAM". It is 30 times closer at the logits and 17 times closer at layer 15, and
+3.0 GB fits.
+- The cost is 30 % slower generation. That matters little, because long runs
+  go to Kaggle.
+- The decisive reason: WSP work on the laptop means capturing activations and
+  checking small edits. In BF16 the arithmetic noise is close to the size of
+  the effects we will measure. In F32 it is 50 times smaller.
+- If memory gets tight (the laptop often has under 2 GB free), BF16 still
+  works, but checks then need the looser BF16 numbers above.

@@ -93,3 +93,68 @@ Environment knobs: `S1_THREADS` (default: all 12), `S1_MAX_TOKENS` (default 300)
   - At about 11 tok/s, the laptop is for development, captures and short checks.
   - Long generations belong on Kaggle, as the design says.
   - Task 11 chooses BF16 vs F32 for the laptop. F32 will likely be slower, since it reads twice the bytes.
+
+## S3: llama.cpp vs the official Qwen code (2026-12-20)
+
+**Verdict: llama.cpp computes Qwen3.5 correctly.** For all 20 prompts the tokenizer gives the official ids, and the top-1 token matches. Every layer agrees to a cosine of at least 0.9997 in BF16 and 0.999999 in F32. The converter's two warnings ("transformers does not recognize qwen3_5" and "Unknown RoPE type: default") are harmless.
+
+- Tool: `src/bin/compare.rs`. Build with `build-windows.cmd`, then run from the repository root:
+  ```
+  spikes\s1-llama\target\release\compare.exe models\gguf\<file>.gguf reference\base
+  ```
+- Reference: `reference/base`, from `tools/reference/dump_reference.py` (transformers 5.27.1, float32, CPU, on Kaggle). The model files are byte-identical to `models/base.json`.
+- GGUFs: our own conversions from Task 11 (`base-bf16.gguf`, `base-f32.gguf`). Laptop CPU, 12 threads, all prompt positions in one batch.
+- Method: the reference token ids go straight into llama.cpp, so tokenizer differences can't interfere. `l_out-L` is captured for L = 3, 15 and 19 and compared with the reference's layer-L output (a forward hook, identical to `hidden_states[L+1]`). The logits are compared at the last position.
+  - "min cos" is the lowest cosine over all positions.
+  - "rel" is ‖ours − ref‖ / ‖ref‖ over the whole [n, 1024] matrix.
+- Run time: about 40 s for 20 prompts (705 tokens), whichever format.
+
+### Summary
+
+| GGUF | tokens match | top-1 match | largest abs dlogit | lowest cos (h3 / h15 / h19) | largest rel (h3 / h15 / h19) |
+|---|---|---|---|---|---|
+| BF16 | 20/20 | 20/20 | 0.138 | 0.999975 / 0.999704 / 0.999693 | 4.9e-3 / 7.9e-3 / 6.4e-3 |
+| **F32** | 20/20 | 20/20 | **0.0044** | 1.000000 / 0.999999 / 0.999999 | **1.1e-4 / 4.6e-4 / 3.4e-4** |
+
+The reference logits reach about ±15 to ±28. BF16 is roughly 15–30 times further from the reference than F32. The BF16 file holds exactly the same weights as F32 (the model ships in BF16), so the gap comes from llama.cpp doing its arithmetic in BF16. With the F32 file it computes in f32, as the reference does.
+
+### Per prompt, F32 (`base-f32.gguf`)
+
+| p | kind | n | tokens match | top-1 match | max abs dlogit | max abs logit (ref) | h3 min cos | h3 rel | h15 min cos | h15 rel | h19 min cos | h19 rel |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | math | 10 | yes | yes | 0.0016 | 20.87 | 1.000000 | 7.89e-5 | 1.000000 | 1.88e-4 | 1.000000 | 1.36e-4 |
+| 1 | math | 16 | yes | yes | 0.0021 | 19.37 | 1.000000 | 1.03e-4 | 0.999999 | 3.68e-4 | 1.000000 | 2.29e-4 |
+| 2 | math | 24 | yes | yes | 0.0019 | 21.10 | 1.000000 | 8.67e-5 | 1.000000 | 2.32e-4 | 1.000000 | 1.59e-4 |
+| 3 | math | 12 | yes | yes | 0.0018 | 21.95 | 1.000000 | 8.70e-5 | 1.000000 | 1.82e-4 | 1.000000 | 1.43e-4 |
+| 4 | math | 13 | yes | yes | 0.0016 | 21.65 | 1.000000 | 7.48e-5 | 1.000000 | 1.65e-4 | 1.000000 | 1.16e-4 |
+| 5 | math | 24 | yes | yes | 0.0041 | 20.65 | 1.000000 | 7.80e-5 | 0.999999 | 2.93e-4 | 0.999999 | 2.16e-4 |
+| 6 | chat | 14 | yes | yes | 0.0028 | 18.31 | 1.000000 | 8.76e-5 | 0.999999 | 3.98e-4 | 0.999999 | 2.61e-4 |
+| 7 | chat | 14 | yes | yes | 0.0013 | 19.20 | 1.000000 | 8.57e-5 | 1.000000 | 1.23e-4 | 1.000000 | 9.59e-5 |
+| 8 | chat | 9 | yes | yes | 0.0044 | 20.00 | 1.000000 | 9.05e-5 | 0.999999 | 4.37e-4 | 0.999999 | 3.39e-4 |
+| 9 | chat | 9 | yes | yes | 0.0020 | 21.71 | 1.000000 | 6.86e-5 | 1.000000 | 1.93e-4 | 1.000000 | 1.42e-4 |
+| 10 | code | 34 | yes | yes | 0.0017 | 27.66 | 1.000000 | 9.17e-5 | 1.000000 | 1.41e-4 | 1.000000 | 1.22e-4 |
+| 11 | code | 60 | yes | yes | 0.0022 | 19.97 | 1.000000 | 9.95e-5 | 0.999999 | 1.91e-4 | 1.000000 | 1.59e-4 |
+| 12 | code | 44 | yes | yes | 0.0041 | 19.02 | 1.000000 | 9.66e-5 | 1.000000 | 1.83e-4 | 1.000000 | 1.56e-4 |
+| 13 | non-english | 19 | yes | yes | 0.0017 | 17.07 | 1.000000 | 9.65e-5 | 0.999999 | 2.52e-4 | 1.000000 | 1.57e-4 |
+| 14 | non-english | 13 | yes | yes | 0.0015 | 15.33 | 1.000000 | 9.70e-5 | 1.000000 | 2.62e-4 | 1.000000 | 1.57e-4 |
+| 15 | long | 291 | yes | yes | 0.0018 | 18.02 | 1.000000 | 9.04e-5 | 1.000000 | 1.08e-4 | 1.000000 | 9.34e-5 |
+| 16 | thinking | 20 | yes | yes | 0.0040 | 26.05 | 1.000000 | 1.07e-4 | 0.999999 | 4.61e-4 | 0.999999 | 3.44e-4 |
+| 17 | thinking | 21 | yes | yes | 0.0033 | 24.48 | 1.000000 | 9.62e-5 | 0.999999 | 4.59e-4 | 0.999999 | 3.35e-4 |
+| 18 | thinking | 20 | yes | yes | 0.0026 | 25.65 | 1.000000 | 1.01e-4 | 0.999999 | 4.51e-4 | 0.999999 | 3.31e-4 |
+| 19 | thinking | 38 | yes | yes | 0.0027 | 20.18 | 1.000000 | 1.02e-4 | 0.999999 | 3.45e-4 | 0.999999 | 2.62e-4 |
+
+The BF16 per-prompt table is in `spikes/s4-convert/compare-base-bf16-vs-ref-base.txt`. Its worst prompts are the thinking ones (dlogit 0.12–0.14) and the 9-token chat prompt 8 (h15 cos 0.99970).
+
+### Proposed tolerances (laptop CPU, F32 GGUF vs reference)
+
+These are set from the measurements above, with roughly 4–5 times headroom. Plan 2 freezes them.
+
+| Check | Tolerance | Measured worst |
+|---|---|---|
+| tokenizer ids | identical | identical, 20/20 |
+| top-1 token | identical | identical, 20/20 |
+| largest abs dlogit (last position) | ≤ 0.02 | 0.0044 |
+| per layer, lowest cosine over positions | ≥ 0.99999 | 0.999999 |
+| per layer, ‖Δ‖/‖ref‖ | ≤ 2e-3 | 4.6e-4 |
+
+**Why these tolerances matter:** checked against the wrong model, the edited model compared with the unedited reference (see `spikes/s4-convert/RESULT.md`), F32 gives a rel of 2.3e-2 at layer 15, which is 50 times the measured noise and 10 times the tolerance. So these tolerances catch even a 1,025-weight edit. In BF16 the same check gives 2.4e-2 against a noise floor of 7.9e-3, so BF16 couldn't support tolerances this tight. GPU tolerances come from Task 12.

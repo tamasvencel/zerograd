@@ -212,6 +212,8 @@ fn no_training_crates_in_lockfile() {
 
 - [ ] **Step 4: Record** the table and the proposed tolerances in `RESULT.md`.
 
+> **Result (2026-12-20):** done. 20/20 tokenizer and top-1 matches. Lowest cosine 0.9997 with BF16 and 0.999999 with F32; largest |dlogit| 0.14 with BF16 and 0.0044 with F32. Proposed tolerances (F32, CPU): |dlogit| ≤ 0.02, cos ≥ 0.99999, rel ≤ 2e-3. The capture API needs its selectors sorted by name. See `spikes/s1-llama/RESULT.md`, section S3.
+
 - [ ] **Commit** (you run git): `spike: S3b compare llama.cpp with reference`
 
 ---
@@ -995,7 +997,7 @@ Run `cargo run --release -p zerograd -- apply edits/s4-roundtrip.zg`. Expected: 
 
 - [ ] **Step 6: Write `RESULT.md`** with everything listed under Produces.
 
-> **Result (2026-12-19):** Steps 1–4 and 6 are done. Release `16fe4690ef1b` has 1,025 changed weights, and both the BF16 and F32 GGUFs differ from the base in exactly those 1,025 elements. Step 5 waits for Tasks 3 and 4. See `spikes/s4-convert/RESULT.md`.
+> **Result (2026-12-19):** Steps 1–4 and 6 are done. Release `16fe4690ef1b` has 1,025 changed weights, and both the BF16 and F32 GGUFs differ from the base in exactly those 1,025 elements. Step 5 was finished on 2026-12-20: the edited GGUFs match an edited reference (rebuilt on Kaggle from the patch, fingerprint-checked) as closely as the base matches its own. **Laptop format: F32.** See `spikes/s4-convert/RESULT.md`.
 
 - [ ] **Commit** (you run git): `spike: S4 conversion round trip`
 
