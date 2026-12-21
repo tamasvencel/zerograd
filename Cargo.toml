@@ -1,4 +1,9 @@
 [workspace]
 members = ["crates/zerograd"]
-exclude = ["spikes"]
+exclude = ["spikes", "vendor"]
 resolver = "2"
+
+# llama-cpp-4 0.12.0 doesn't compile on Windows (two enum comparisons in fit.rs).
+# vendor/llama-cpp-4 is the crates.io source with that one fix.
+[patch.crates-io]
+llama-cpp-4 = { path = "vendor/llama-cpp-4" }

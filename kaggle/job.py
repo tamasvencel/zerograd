@@ -32,7 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / "reference" / "kaggle"
-SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "spikes/s1-llama"]
+SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "spikes/s1-llama", "vendor"]
 
 
 def kaggle(*args: str) -> str:

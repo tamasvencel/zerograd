@@ -64,6 +64,14 @@ enum Command {
         #[arg(long, value_enum)]
         format: crate::gguf::Format,
     },
+    /// Check that llama.cpp computes the same numbers as the official Qwen code.
+    Refcheck {
+        /// A release, or `base`.
+        id: String,
+        /// Folder with the official numbers of the same model.
+        #[arg(long)]
+        reference: PathBuf,
+    },
     /// Work with runs.
     Run {
         #[command(subcommand)]
@@ -128,6 +136,7 @@ impl Command {
             Command::Check { edit } | Command::Apply { edit } => vec![edit],
             Command::Build { out: Some(out), .. } => vec![out],
             Command::Import { folder, .. } => vec![folder],
+            Command::Refcheck { reference, .. } => vec![reference],
             Command::Base { action: BaseAction::Init { dir } } => vec![dir],
             Command::Author { action: AuthorAction::Start { knows: Some(file) } } => vec![file],
             _ => Vec::new(),
@@ -277,6 +286,21 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
             let ctx = Context::open(root)?;
             let path = crate::gguf::ensure(&ctx, &id, format)?;
             writeln!(out, "gguf: {}", path.display())?;
+        }
+        #[cfg(not(feature = "engine"))]
+        Command::Refcheck { .. } => bail!("this zerograd was built without the engine; use build-engine.cmd"),
+        #[cfg(feature = "engine")]
+        Command::Refcheck { id, reference } => {
+            let ctx = Context::open(root)?;
+            let checks = crate::refcheck::check(&ctx, &id, &root.join(reference))?;
+            if let Err(failures) = crate::refcheck::verdict(&checks) {
+                bail!("{}\n{} failures: don't trust results from this setup", failures.join("\n"), failures.len());
+            }
+            let layers = || checks.iter().flat_map(|c| &c.layers);
+            writeln!(out, "ok: {id} matches the official code on {} prompts", checks.len())?;
+            writeln!(out, "largest logit difference: {:.4}", checks.iter().map(|c| c.max_dlogit).fold(0.0, f64::max))?;
+            writeln!(out, "lowest cosine:            {:.6}", layers().map(|l| l.1).fold(1.0, f64::min))?;
+            writeln!(out, "largest relative error:   {:.1e}", layers().map(|l| l.2).fold(0.0, f64::max))?;
         }
         Command::Run { action: RunAction::Show { id } } => {
             let ctx = Context::open(root)?;

@@ -1,0 +1,106 @@
+//! Tests on the real model. They need the `engine` feature, the model files and
+//! reference/: run them with `build-engine.cmd test`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use zerograd::context::Context;
+use zerograd::engine::{Engine, Point, LAYERS};
+use zerograd::gguf::{ensure, Format};
+use zerograd::refcheck::{check, verdict};
+
+const EDITED: &str = "16fe4690ef1b"; // edits/s4-roundtrip.zg
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+#[ignore = "needs the real model"]
+fn base_and_edited_model_pass_refcheck() {
+    let ctx = Context::open(&root()).unwrap();
+    for (id, reference) in [("base", "reference/base"), (EDITED, "reference/s4")] {
+        let checks = check(&ctx, id, &root().join(reference)).unwrap();
+        assert_eq!(checks.len(), 20);
+        verdict(&checks).unwrap_or_else(|f| panic!("{id}: {f:#?}"));
+    }
+}
+
+#[test]
+#[ignore = "needs the real model"]
+fn wrong_reference_is_refused() {
+    let ctx = Context::open(&root()).unwrap();
+    let e = format!("{:#}", check(&ctx, EDITED, &root().join("reference/base")).unwrap_err());
+    assert!(e.contains("model files"), "{e}");
+}
+
+#[test]
+#[ignore = "needs the real model"]
+fn every_layer_and_point_can_be_captured() {
+    let ctx = Context::open(&root()).unwrap();
+    let engine = Engine::load(&ensure(&ctx, "base", Format::F32).unwrap()).unwrap();
+    let ids = engine.tokenize("The lighthouse keeper wrote in his log every single morning.").unwrap();
+    assert!(ids.len() >= 10);
+    let points = [Point::Residual, Point::MlpOut, Point::Neurons];
+    let capture: Vec<_> = (0..LAYERS).flat_map(|l| points.map(|p| (p, l))).collect();
+    let mut got: BTreeMap<(Point, u32), Vec<f32>> = BTreeMap::new();
+    engine
+        .read(&ids, &capture, &mut |p, l, first, rows| {
+            let all = got.entry((p, l)).or_default();
+            assert_eq!(all.len(), first * p.width());
+            all.extend_from_slice(rows);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(got.len(), 72);
+    for ((p, l), rows) in &got {
+        assert_eq!(rows.len(), ids.len() * p.width(), "{p:?} {l}");
+        assert!(rows.iter().all(|x| x.is_finite()) && rows.iter().any(|x| *x != 0.0), "{p:?} {l}");
+    }
+    // The MLP's output must be down_proj times its neurons: proof that the names mean what we think.
+    let bytes = zerograd::model::ModelBytes::open_base(&ctx).unwrap();
+    for l in [0, 3, 15, 23] {
+        let weights = ctx.inventory.resolve(&format!("layers.{l}.mlp.down_proj")).unwrap();
+        let neurons = &got[&(Point::Neurons, l)][..3584];
+        let official: Vec<f32> = (0..1024u64)
+            .map(|r| (0..3584u64).map(|c| bytes.get_f32(weights, r * 3584 + c) as f64 * neurons[c as usize] as f64).sum::<f64>() as f32)
+            .collect();
+        let (cos, rel) = zerograd::refcheck::compare_rows(&got[&(Point::MlpOut, l)][..1024], &official, 1024);
+        assert!(cos > 0.99999 && rel < 2e-3, "layer {l}: {cos} {rel}");
+    }
+    assert!(engine.read(&[], &[], &mut |_, _, _, _| Ok(())).is_err());
+    assert!(engine.read(&[-1], &[], &mut |_, _, _, _| Ok(())).is_err());
+}
+
+#[test]
+#[ignore = "needs the real model"]
+fn reading_in_chunks_changes_nothing() {
+    let ctx = Context::open(&root()).unwrap();
+    let engine = Engine::load(&ensure(&ctx, "base", Format::F32).unwrap()).unwrap();
+    let ids = engine.tokenize(&"The lighthouse keeper wrote in his log, then counted 17 ships. ".repeat(20)).unwrap();
+    assert!((250..=512).contains(&ids.len()), "{}", ids.len());
+    // Capturing everything allows only 124 tokens at a time; one value allows them all.
+    let everything: Vec<_> =
+        (0..LAYERS).flat_map(|l| [Point::Residual, Point::MlpOut, Point::Neurons].map(|p| (p, l))).collect();
+    let read = |capture: &[(Point, u32)]| {
+        let (mut rows15, mut calls) = (Vec::new(), 0);
+        let logits = engine
+            .read(&ids, capture, &mut |p, l, first, rows| {
+                if (p, l) == (Point::Residual, 15) {
+                    assert_eq!(rows15.len(), first * 1024);
+                    rows15.extend_from_slice(rows);
+                    calls += 1;
+                }
+                Ok(())
+            })
+            .unwrap();
+        (logits, rows15, calls)
+    };
+    let (whole, chunked) = (read(&[(Point::Residual, 15)]), read(&everything));
+    assert_eq!(whole.2, 1);
+    assert!(chunked.2 >= 3);
+    let (cos, rel) = zerograd::refcheck::compare_rows(&chunked.1, &whole.1, 1024);
+    let dlogit = whole.0.iter().zip(&chunked.0).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    println!("chunked against whole: cosine {cos:.7}, relative error {rel:.1e}, logits {dlogit:.4}");
+    assert!(cos >= 0.99999 && rel <= 2e-3 && dlogit <= 0.02, "{cos} {rel} {dlogit}");
+}

@@ -184,7 +184,7 @@ Decisions, forced by the crate and llama.cpp:
 - `read` fails if a captured block doesn't have exactly the chunk's number of rows.
 - `refcheck` refuses a reference whose recorded model files differ from the release's. That stops a comparison with the wrong model.
 
-- [ ] **Step 1: Write the failing tests.** In `tests/refcheck.rs`, without the engine:
+- [x] **Step 1: Write the failing tests.** In `tests/refcheck.rs`, without the engine:
 
 | Test | Asserts |
 |---|---|
@@ -201,10 +201,12 @@ In `tests/engine_real.rs`:
 | `wrong_reference_is_refused` | `16fe4690ef1b` with `reference/base`: `Err` naming the model files |
 | `every_layer_and_point_can_be_captured` | 10 tokens, 24 layers × 3 points: 10 rows each, the right width, all finite |
 
-- [ ] **Step 2:** Run `cargo test --test refcheck`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement. The comparison maths comes from `spikes/s1-llama/src/bin/compare.rs`.
-- [ ] **Step 4:** Run `cargo test` (without the engine, as fast as before). Then run `build-engine.cmd` and the three real-model tests with `--test-threads 1`, because each loads 3 GB. Expected: all pass.
+- [x] **Step 2:** Run `cargo test --test refcheck`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement. The comparison maths comes from `spikes/s1-llama/src/bin/compare.rs`.
+- [x] **Step 4:** Run `cargo test` (without the engine, as fast as before). Then run `build-engine.cmd` and the three real-model tests with `--test-threads 1`, because each loads 3 GB. Expected: all pass.
 - [ ] **Commit** (owner): `run the model inside zerograd and check it against the official code`
+
+> **Result (2026-12-21):** done. 87 ordinary tests (8 new) and 4 real-model tests pass. `refcheck` on the edited model takes 45 s: largest logit difference 0.0040, lowest cosine 0.999999, largest relative error 4.6e-4. An extra test shows that reading a long text in chunks gives exactly the same numbers as reading it in one go. The engine program is built into its own folder, `target/engine/`. The patched crate moved to `vendor/`; the spike finds it there but was not rebuilt, and the Kaggle build has not been run since the move.
 
 ---
 

@@ -3,7 +3,22 @@ name = "zerograd"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+# Running the model with llama.cpp. Slow to compile; see build-engine.cmd.
+engine = ["dep:llama-cpp-4", "dep:llama-cpp-sys-4"]
+# Tuned for the CPU it is built on (the laptop, not Kaggle).
+native = ["llama-cpp-4?/native", "llama-cpp-sys-4?/native"]
+# On an NVIDIA GPU (Kaggle).
+cuda = ["llama-cpp-4?/cuda", "llama-cpp-sys-4?/cuda"]
+
+[[test]]
+name = "engine_real"
+required-features = ["engine"]
+
 [dependencies]
+llama-cpp-4 = { version = "=0.12.0", default-features = false, features = ["openmp"], optional = true }
+llama-cpp-sys-4 = { version = "=0.12.0", default-features = false, features = ["openmp"], optional = true }
 anyhow = "1.0.105"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.6.10", features = ["derive"] }
