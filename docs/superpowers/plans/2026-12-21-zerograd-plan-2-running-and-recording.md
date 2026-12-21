@@ -140,7 +140,7 @@ Decisions:
 - The converter is `third_party/llama.cpp/convert_hf_to_gguf.py`, run with `$ZEROGRAD_PYTHON`, or else `tools/.venv/Scripts/python.exe`. It writes to a temporary name that is renamed at the end.
 - `ensure` builds the release first if `models/built/<short>` is missing.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -150,9 +150,11 @@ Decisions:
 | `stale_gguf_is_refused` | a changed byte in the GGUF, a sidecar for another release, and no sidecar: each is `Err` naming the file, and the converter isn't called |
 | `failed_conversion_leaves_nothing_behind` | the converter returns `Err`: no `.gguf` and no `.json` |
 
-- [ ] **Step 2:** Run `cargo test --test run_gguf`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement both files and the commands.
-- [ ] **Step 4:** Run `cargo test`, then `zerograd gguf 16fe4690ef1b --format f32`. Expected: the tests pass, and the new file's fingerprint is `sha256:2547c03241251f353b6155617333d1521625b83db9c58dd76a05cc2eec451dd1`, the same as the file made by hand.
+- [x] **Step 2:** Run `cargo test --test run_gguf`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement both files and the commands.
+- [x] **Step 4:** Run `cargo test`, then `zerograd gguf 16fe4690ef1b --format f32`. Expected: the tests pass, and the new file's fingerprint is `sha256:2547c03241251f353b6155617333d1521625b83db9c58dd76a05cc2eec451dd1`, the same as the file made by hand.
+> **Result (2026-12-21):** done. 79 tests pass (8 new). The real edited model converts in 31 s to the expected fingerprint, and checking it again on later use takes 2 s. Also added: a built model folder that doesn't match its release is refused before converting. The GGUFs made by hand earlier have no record, so zerograd refuses them, as intended.
+
 - [ ] **Commit** (owner): `convert releases to GGUF with checked fingerprints and give every run its own folder`
 
 ---

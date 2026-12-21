@@ -58,6 +58,17 @@ enum Command {
         #[arg(long)]
         source: String,
     },
+    /// Convert a release (or `base`) to GGUF, the format llama.cpp runs.
+    Gguf {
+        id: String,
+        #[arg(long, value_enum)]
+        format: crate::gguf::Format,
+    },
+    /// Work with runs.
+    Run {
+        #[command(subcommand)]
+        action: RunAction,
+    },
     /// Author mode: the rules and the log for writing weights.
     Author {
         #[command(subcommand)]
@@ -81,6 +92,12 @@ enum BaseAction {
 #[derive(Subcommand)]
 enum ReleaseAction {
     /// Print a release record.
+    Show { id: String },
+}
+
+#[derive(Subcommand)]
+enum RunAction {
+    /// Show which model, settings and files a run used, but never their contents.
     Show { id: String },
 }
 
@@ -255,6 +272,27 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
             writeln!(out, "label:   {:?}", r.label)?;
             writeln!(out, "changed weights: {}", r.changed_weights)?;
             writeln!(out, "built:   {}", ctx.built_dir().join(r.id.short()).display())?;
+        }
+        Command::Gguf { id, format } => {
+            let ctx = Context::open(root)?;
+            let path = crate::gguf::ensure(&ctx, &id, format)?;
+            writeln!(out, "gguf: {}", path.display())?;
+        }
+        Command::Run { action: RunAction::Show { id } } => {
+            let ctx = Context::open(root)?;
+            let (r, _) = crate::run::load(&ctx, &id)?;
+            let model = if r.release == ctx.base.id { "base" } else { r.release.short() };
+            writeln!(out, "run:       {}", r.id)?;
+            writeln!(out, "kind:      {}", r.kind)?;
+            writeln!(out, "model:     {model} ({}, llama.cpp {})", r.format, &r.llama_cpp[..10.min(r.llama_cpp.len())])?;
+            writeln!(out, "settings:  {}", r.settings)?;
+            writeln!(out, "started:   {}", r.started)?;
+            writeln!(out, "finished:  {}", r.finished.as_deref().unwrap_or("no"))?;
+            for (title, files) in [("input", &r.inputs), ("output", &r.outputs)] {
+                for (name, fp) in files {
+                    writeln!(out, "{:<10} {name} ({})", format!("{title}:"), fp.short())?;
+                }
+            }
         }
         Command::Author { action: AuthorAction::Start { knows } } => {
             author::turn_on(root, knows.map(|f| root.join(f)).as_deref())?;
