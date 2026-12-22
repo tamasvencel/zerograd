@@ -2,7 +2,7 @@ use zerograd::edit::*;
 
 const GOOD: &str = "\
 parent: base
-author: claude-opus-5-5, effort max
+author: claude-opus-5-6, effort max
 
 vector v = typed [1.0, 0.0, 0.0, 0.0]
 why: unit vector along the first row
@@ -18,7 +18,7 @@ why: test remove
 fn parses_header_vectors_and_statements() {
     let f = parse_edit(GOOD).unwrap();
     assert_eq!(f.parent, ParentRef::Base);
-    assert_eq!(f.author, Author { model: "claude-opus-5-5".into(), effort: "max".into() });
+    assert_eq!(f.author, Author { model: "claude-opus-5-6".into(), effort: "max".into() });
     assert_eq!((f.vectors.len(), f.vectors[0].line), (1, 4));
     assert_eq!((f.statements.len(), f.statements[1].line), (2, 10));
     assert!(matches!(&f.statements[1].op,
@@ -90,7 +90,7 @@ fn scale_add_and_set_list_parse() {
 fn every_error_is_reported_with_its_line() {
     let text = "\
 parent: base
-author: claude-opus-5-5, effort max
+author: claude-opus-5-6, effort max
 
 # a comment
 sett layers.0.mlp.down_proj[0, 0] = 0.5

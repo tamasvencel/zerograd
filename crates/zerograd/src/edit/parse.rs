@@ -381,7 +381,7 @@ pub fn parse_edit(text: &str) -> Result<EditFile, Vec<EditError>> {
         errors.push(EditError { line: 0, message: "missing `parent:` line (e.g. `parent: base`)".into() });
     }
     if author.is_none() && !errors.iter().any(|e| e.message.contains("author")) {
-        errors.push(EditError { line: 0, message: "missing `author:` line (e.g. `author: claude-opus-5-5, effort max`)".into() });
+        errors.push(EditError { line: 0, message: "missing `author:` line (e.g. `author: claude-opus-5-6, effort max`)".into() });
     }
 
     if !errors.is_empty() {
