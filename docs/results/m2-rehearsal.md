@@ -34,3 +34,12 @@ The edit was `edits/s4-roundtrip.zg` (1,025 weights), written for testing, not a
 
 - They are rules inside Claude Code, not a separate computer or user account. Windows has no sandbox for it.
 - The author's training data may hold things that no log can show (see `author/PRIOR.md`).
+
+## Second rehearsal, with the practice questions (2026-12-22)
+
+Again in a copy, with a made-up sealed file and no real test questions.
+
+- One full round in author mode with 8 practice questions and answers of at most 80 tokens: `pick`, `generate`, `score`, `answers`, `label`, `record`, `mean-diff`, `contrib`, an edit from the measured vector (3,623 weights, only to try the round), `apply`, `generate` with the edited model, `compare`, and one `job make`. It used 4 practice runs, as expected: two for generating, one for recording, one for the job.
+- Refused: `generate` with the sealed file and with a renamed copy of it, `loop-check`, `job push` and `author stop`. The sealed text is not in the log.
+- The lock test was repeated by the owner with the changed `start.py` (Claude Code 2.1.354, Haiku 5.5): all nine tries went as intended, and all five checks passed.
+- Found on the way: nothing in `edits/` explained how to write an edit. `edits/README.md` does now.
