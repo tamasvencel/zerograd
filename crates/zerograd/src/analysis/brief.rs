@@ -47,7 +47,14 @@ fn run_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
     }
     let rates = super::compare::loop_rates(&a.answers);
     let rate = 100.0 * rates.iter().sum::<f64>() / rates.len() as f64;
-    Ok(format!("{start}, {n} answers, limit {} tokens, loop rate {rate:.1} %", r.settings["n_predict"]))
+    let right = match crate::score::load(ctx, id) {
+        Ok(Some(s)) => {
+            let rates = s.rates(s.first())?;
+            format!(", {:.1} % right", 100.0 * rates.iter().sum::<f64>() / rates.len() as f64)
+        }
+        _ => String::new(),
+    };
+    Ok(format!("{start}, {n} answers, limit {} tokens, loop rate {rate:.1} %{right}", r.settings["n_predict"]))
 }
 
 fn release_line(ctx: &Context, id: &str) -> anyhow::Result<String> {

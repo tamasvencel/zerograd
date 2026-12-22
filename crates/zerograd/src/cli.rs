@@ -180,12 +180,19 @@ enum Command {
         model: String,
     },
     /// How often two models loop on the same questions, and whether it could be chance.
+    /// Also how often they are right, if both runs were scored.
     ///
     /// Loop rate: the share of answers that hit the token limit or were cut off
     /// as loops. The 95 % interval says where the number could reasonably be
     /// with other questions of the same kind. Only the model may differ between
     /// the two runs.
     Compare { run_a: String, run_b: String },
+    /// Check a run's answers and print how many are right.
+    ///
+    /// Maths answers are checked by math-verify, IFEval answers by Google's own
+    /// code. The first line is the one that counts: only what comes after the
+    /// thinking. Works for questions from the practice pool and the test sets.
+    Score { run: String },
     /// Pick random practice questions and write them to a file for `generate`.
     Pick {
         #[arg(long)]
@@ -523,6 +530,24 @@ fn find_tensor<'a>(ctx: &'a Context, name: &str) -> anyhow::Result<&'a crate::mo
     ctx.inventory.resolve(name).with_context(|| format!("unknown tensor `{name}` (see `zerograd inventory`)"))
 }
 
+fn percent(x: f64) -> String {
+    format!("{:.1} %", 100.0 * x)
+}
+
+/// A table row: name, value, and the 95 % interval.
+fn estimate(name: &str, e: crate::analysis::compare::Estimate) -> Vec<String> {
+    vec![name.into(), percent(e.value), format!("{} to {}", percent(e.low), percent(e.high))]
+}
+
+/// Stops the author from seeing numbers of a run on sealed questions.
+fn refuse_sealed_numbers(ctx: &Context, run: &str) -> anyhow::Result<()> {
+    ensure!(
+        !author::is_on(&ctx.root) || !crate::data::sealed_run(&ctx.root, &crate::run::load(ctx, run)?.0)?,
+        "{run} is on sealed test questions, so the author sees no numbers of it"
+    );
+    Ok(())
+}
+
 /// Two lines saying how much text is behind labels A and B.
 fn print_labels(r: &crate::record::Recording, a: &str, b: &str, out: &mut Vec<u8>) -> anyhow::Result<()> {
     for (name, label) in [("A", a), ("B", b)] {
@@ -807,10 +832,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             use crate::analysis::{compare, Table};
             let ctx = Context::open(root)?;
             for run in [&run_a, &run_b] {
-                ensure!(
-                    !author::is_on(root) || !crate::data::sealed_run(root, &crate::run::load(&ctx, run)?.0)?,
-                    "{run} is on sealed test questions, so the author sees no numbers of it"
-                );
+                refuse_sealed_numbers(&ctx, run)?;
             }
             let c = compare::compare(&ctx, &run_a, &run_b)?;
             for (name, side) in [("A", &c.a), ("B", &c.b)] {
@@ -820,10 +842,19 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             writeln!(out, "{} problems, {} answers each run", c.problems, c.answers)?;
             let mut table = Table::new(&["loop rate", "", "95 % interval"]);
             for (name, e) in [("A", c.a.rate), ("B", c.b.rate), ("B - A", c.difference)] {
-                let percent = |x: f64| format!("{:.1} %", 100.0 * x);
-                table.row(vec![name.into(), percent(e.value), format!("{} to {}", percent(e.low), percent(e.high))]);
+                table.row(estimate(name, e));
             }
             table.print(out)?;
+            match c.accuracy {
+                Some([a, b, difference]) => {
+                    let mut table = Table::new(&["accuracy", "", "95 % interval"]);
+                    for (name, e) in [("A", a), ("B", b), ("B - A", difference)] {
+                        table.row(estimate(name, e));
+                    }
+                    table.print(out)?;
+                }
+                None => writeln!(out, "for accuracy, first run `zerograd score` on both")?,
+            }
             for (name, side) in [("A", &c.a), ("B", &c.b)] {
                 let length = side.finished_length.map_or(String::new(), |l| format!(", {l:.0} tokens on average"));
                 writeln!(out, "finished answers of {name}: {}{length}", side.finished)?;
@@ -833,6 +864,38 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                     let what = if side.finished == 0 { "no" } else { "every" };
                     writeln!(out, "note: {what} answer of {name} finished, so its interval says little")?;
                 }
+            }
+        }
+        Command::Score { run } => {
+            use crate::analysis::compare::{average, loop_rates};
+            use crate::analysis::Table;
+            let ctx = Context::open(root)?;
+            refuse_sealed_numbers(&ctx, &run)?;
+            let s = crate::score::score(&ctx, &run)?;
+            let loops = loop_rates(&s.answers);
+            writeln!(out, "{} problems, {} answers", loops.len(), s.answers.len())?;
+            let mut rows = Vec::new();
+            for v in s.scores.variants() {
+                rows.push((v, average(&s.scores.rates(v)?), s.published.map(|p| p.accuracy)));
+            }
+            rows.push(("loop rate", average(&loops), s.published.and_then(|p| p.limit)));
+            let mut headers = vec!["", "", "95 % interval"];
+            if s.published.is_some() {
+                headers.extend(["MIT", "inside"]);
+            }
+            let mut table = Table::new(&headers);
+            for (name, e, mit) in rows {
+                let mut row = estimate(name, e);
+                if s.published.is_some() {
+                    row.push(mit.map_or("-".into(), percent));
+                    let inside = |m: f64| if (e.low..=e.high).contains(&m) { "yes" } else { "no" };
+                    row.push(mit.map_or("-", inside).into());
+                }
+                table.row(row);
+            }
+            table.print(out)?;
+            if !s.notes.is_empty() {
+                writeln!(out, "{}", s.notes)?;
             }
         }
         Command::Pick { count, seed, from, out: file } => {
@@ -848,7 +911,9 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
         Command::Answers { run, id: None, stop, top, .. } => {
             use crate::analysis::Table;
             use crate::generate::Stop;
-            let all = crate::answers::open(&Context::open(root)?, &run)?;
+            let ctx = Context::open(root)?;
+            let all = crate::answers::open(&ctx, &run)?;
+            let scores = crate::score::load(&ctx, &run)?;
             let mut answers: Vec<_> = all.answers.iter().map(|a| (a, crate::answers::loop_in(a))).collect();
             answers.sort_by_key(|(a, _)| (&a.id, a.sample));
             let count = |stop: Stop| all.answers.iter().filter(|a| a.stop == stop).count();
@@ -865,10 +930,18 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 writeln!(out, "{} more are missing", all.missing)?;
             }
             answers.retain(|(a, _)| stop.is_none_or(|s| a.stop == s));
-            let mut table = Table::new(&["id", "sample", "ended", "tokens", "loop from"]);
+            let mut headers = vec!["id", "sample", "ended", "tokens", "loop from"];
+            if scores.is_some() {
+                headers.push("right");
+            }
+            let mut table = Table::new(&headers);
             for (a, found) in answers.iter().take(top.into()) {
                 let start = found.map_or("-".into(), |l| l.start.to_string());
-                table.row(vec![a.id.clone(), a.sample.to_string(), a.stop.name().into(), a.tokens.len().to_string(), start]);
+                let mut row = vec![a.id.clone(), a.sample.to_string(), a.stop.name().into(), a.tokens.len().to_string(), start];
+                if let Some(s) = &scores {
+                    row.push(s.is_right(&a.id, a.sample).map_or("-", |r| if r { "yes" } else { "no" }).into());
+                }
+                table.row(row);
             }
             table.print(out)?;
             writeln!(out, "{} of {} shown", answers.len().min(top.into()), answers.len())?;

@@ -244,11 +244,19 @@ Decisions:
 - `math-verify` starts a new process for every comparison on Windows, which is very slow. Its own time limit is therefore turned off, and `score.py` runs the checks in one worker process that is replaced if an answer takes over 30 seconds. That answer counts as wrong, and the number of such answers is printed.
 - Scores of an answers file that changed since are refused.
 
-- [ ] **Step 1: Write the failing tests.** Python: `equal_answers_count` (`\frac{1}{2}` and `0.5`; `1,234` and `1234`; `x=3` and `3`), `thinking_is_not_the_answer` (the right number only before `</think>`: `final` wrong, `whole` right), `unfinished_is_wrong_in_final`, `a_hanging_answer_counts_as_wrong`, and `ifeval_matches_google` (Google's own `instructions_test.py` passes, and three made-up prompts are right in strict and loose). Rust: `accuracy_averages_within_problems`, `scores_of_changed_answers_are_refused`, `compare_shows_paired_accuracy`, `published_numbers_only_for_the_full_original_test`.
-- [ ] **Step 2:** Run both. Expected: they fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run all tests, then score the official answers against themselves (the key's own answers written as `\boxed{…}`), counts only. Expected: at least 99.5 % right for each maths set. If less, the checker or the extraction has a problem.
+- [x] **Step 1: Write the failing tests.** Python: `equal_answers_count` (`\frac{1}{2}` and `0.5`; `1,234` and `1234`; `x=3` and `3`), `thinking_is_not_the_answer` (the right number only before `</think>`: `final` wrong, `whole` right), `unfinished_is_wrong_in_final`, `a_hanging_answer_counts_as_wrong`, and `ifeval_matches_google` (Google's own `instructions_test.py` passes, and three made-up prompts are right in strict and loose). Rust: `accuracy_averages_within_problems`, `scores_of_changed_answers_are_refused`, `compare_shows_paired_accuracy`, `published_numbers_only_for_the_full_original_test`.
+- [x] **Step 2:** Run both. Expected: they fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run all tests, then score the official answers against themselves (the key's own answers written as `\boxed{…}`), counts only. Expected: at least 99.5 % right for each maths set. If less, the checker or the extraction has a problem.
 - [ ] **Commit** (owner): `score answers with the standard maths and instruction checkers`
+
+**Result (2026-12-22):** the official answers scored against themselves are 100 % right (MATH-500 500 of 500, GSM8K 1,319 of 1,319, pool 1,500 of 1,500 drawn at random). As a counter-check, 3 of 500 pass when every MATH-500 question gets the answer of the one before it, and 2 of those answers are the same anyway. A made-up answer of 120,000 characters takes about a second. All of Google's own 41 tests pass. Decided while building, before any real answer was scored:
+- `math-verify` looks for `\boxed{}` first, because the questions ask for it. If there are several, the last one counts.
+- Four worker processes instead of one.
+- `score.py` first checks that the checkers work at all. Otherwise a missing package would make every answer wrong.
+- Google's checker picks a random letter for one question whose own letter isn't valid. The random seed is fixed before each check, so every answer and every model gets the same letter. Google's code is unchanged.
+- `scores.jsonl` also holds the fingerprint of the scorer. A changed scorer scores again, and `compare` shows accuracy only if both runs were scored by the same one.
+- In author mode, `score` refuses sealed runs. `answers` and `brief` show right or wrong for practice runs that were scored.
 
 ---
 

@@ -77,13 +77,19 @@ pub fn read_answers<A: DeserializeOwned>(ctx: &Context, run: &str) -> anyhow::Re
 /// Per problem, in order of their ids: the share of its answers that hit the
 /// limit or were cut off as loops.
 pub fn loop_rates(answers: &[AnswerInfo]) -> Vec<f64> {
+    per_problem(answers.iter().map(|a| (a.id.as_str(), a.stop != Stop::Finished)))
+}
+
+/// From one (problem, yes or no) per answer: the share of yes per problem, in
+/// order of their ids.
+pub fn per_problem<'a>(answers: impl Iterator<Item = (&'a str, bool)>) -> Vec<f64> {
     let mut problems: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
-    for a in answers {
-        let (loops, all) = problems.entry(&a.id).or_default();
-        *loops += u32::from(a.stop != Stop::Finished);
+    for (id, yes) in answers {
+        let (count, all) = problems.entry(id).or_default();
+        *count += u32::from(yes);
         *all += 1;
     }
-    problems.values().map(|&(loops, all)| f64::from(loops) / f64::from(all)).collect()
+    problems.values().map(|&(count, all)| f64::from(count) / f64::from(all)).collect()
 }
 
 /// A number and the range it could reasonably be in (95 %).
@@ -96,7 +102,7 @@ pub struct Estimate {
 
 /// The average of `values`. Pass both runs' values in the same order of
 /// problems, and their difference is estimated on the same problems too.
-fn average(values: &[f64]) -> Estimate {
+pub fn average(values: &[f64]) -> Estimate {
     let mean = |pick: &mut dyn Iterator<Item = usize>| pick.map(|i| values[i]).sum::<f64>() / values.len() as f64;
     let (low, high) = bootstrap(values.len(), 1, &mut |pick| mean(&mut pick.iter().copied()));
     Estimate { value: mean(&mut (0..values.len())), low, high }
@@ -119,6 +125,8 @@ pub struct Comparison {
     pub b: Side,
     /// B minus A.
     pub difference: Estimate,
+    /// Accuracy of A, of B, and B minus A, if both runs were scored by the same scorer.
+    pub accuracy: Option<[Estimate; 3]>,
 }
 
 /// Refuses runs that differ in anything but the model.
@@ -167,7 +175,16 @@ pub fn compare(ctx: &Context, a: &str, b: &str) -> anyhow::Result<Comparison> {
     ensure!(!a.answers.is_empty(), "the runs have no answers");
 
     let (rates_a, rates_b) = (loop_rates(&a.answers), loop_rates(&b.answers));
-    let difference = average(&rates_b.iter().zip(&rates_a).map(|(b, a)| b - a).collect::<Vec<_>>());
+    let minus = |b: &[f64], a: &[f64]| average(&b.iter().zip(a).map(|(b, a)| b - a).collect::<Vec<_>>());
+    let difference = minus(&rates_b, &rates_a);
+    let scores = |x: &Answers| crate::score::load(ctx, &x.run.id).ok().flatten();
+    let accuracy = match (scores(&a), scores(&b)) {
+        (Some(x), Some(y)) if x.scorer == y.scorer => {
+            let (x, y) = (x.rates(x.first())?, y.rates(y.first())?);
+            Some([average(&x), average(&y), minus(&y, &x)])
+        }
+        _ => None,
+    };
     let answers = a.answers.len();
     let side = |x: Answers, rates: &[f64]| {
         let lengths: Vec<usize> = x.answers.iter().filter(|a| a.stop == Stop::Finished).map(|a| a.tokens).collect();
@@ -180,5 +197,5 @@ pub fn compare(ctx: &Context, a: &str, b: &str) -> anyhow::Result<Comparison> {
             all_the_same: finished == 0 || finished == answers,
         }
     };
-    Ok(Comparison { problems: rates_a.len(), answers, a: side(a, &rates_a), b: side(b, &rates_b), difference })
+    Ok(Comparison { problems: rates_a.len(), answers, a: side(a, &rates_a), b: side(b, &rates_b), difference, accuracy })
 }

@@ -76,6 +76,9 @@ pip install -r third_party/llama.cpp/requirements/requirements-convert_hf_to_ggu
 pip install third_party/llama.cpp/gguf-py
 pip install --upgrade cmake==4.5.1 ninja==1.13.2 libclang==18.1.1 kaggle==2.2.5 protobuf six
 python tools/get_llama_server.py
+python -m venv tools/.venv-score
+tools\.venv-score\Scripts\pip install -r tools/score/requirements.txt
+python tools/score/get_ifeval.py
 build-engine.cmd
 ```
 

@@ -22,6 +22,7 @@ pub mod record;
 pub mod refcheck;
 pub mod release;
 pub mod run;
+pub mod score;
 pub mod server;
 pub mod stats;
 pub mod vector;

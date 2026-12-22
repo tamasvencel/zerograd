@@ -5,6 +5,7 @@ models/*
 /reference/
 tools/.venv/
 tools/.venv-ref/
+tools/.venv-score/
 third_party/
 spikes/*/build.log
 spikes/*/run.out
