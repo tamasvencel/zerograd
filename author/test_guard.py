@@ -35,7 +35,11 @@ class Guard(unittest.TestCase):
                      "zerograd similar 20261222-1-record-base/a_minus_b.residual.L15 layers.15.mlp.down_proj/col/7",
                      "zerograd inspect layers.15.mlp.down_proj --rows 0:3 --cols 5:9 --model 16fe4690ef1b",
                      "zerograd align r-1/v layers.15.mlp.up_proj --rows --top 40",
-                     "zerograd contrib r-1 r-1/a_minus_b.residual.L15 a b --layer 3,15 --top 64", "zerograd lens r-1/v --top 50"]:
+                     "zerograd contrib r-1 r-1/a_minus_b.residual.L15 a b --layer 3,15 --top 64", "zerograd lens r-1/v --top 50",
+                     "zerograd pick --count 256 --seed 1 --from math --out edits/set1.jsonl", "zerograd score 20261222-1-generate-base",
+                     "zerograd answers 20261222-1-generate-base math-train-algebra-5 --sample 1 --from 400 --tokens 1000",
+                     "zerograd label r-1 --after-loop 1024", "zerograd job make record base --texts runs/r-1/texts.jsonl --layers 0-23",
+                     "zerograd job make generate base --problems edits/set1.jsonl --parallel 16 --stop-loops"]:
             self.assertEqual(self.call("Bash", command=good), 0, good)
         for bad in ["cat a.zg", "git show HEAD:docs/x.md", "zerograd check a; cat b", "zerograd check a && ls", "zerograd check a | cat",
                     "zerograd check $(cat ../x)", "zerograd check `ls`", 'zerograd check "$(ls)"', "zerograd check a > b", "zerograd check a\ncat b",

@@ -22,6 +22,27 @@ In these sessions Claude can run `zerograd` and write files in `edits/`, and not
 
 Claude starts by running `zerograd brief` and reading `edits/notes.md`, its own notes from the last session. It remembers nothing else.
 
+## One round
+
+Commands marked *owner* only work with author mode off, so they come after the session has ended.
+
+| Step | Command | Practice runs |
+|---|---|---|
+| Pick practice questions | `zerograd pick --count 256 --seed 1 --out edits/set1.jsonl` | 0 |
+| Prepare a job that answers them | `zerograd job make generate <model> --problems edits/set1.jsonl --parallel 16 --stop-loops` | 1 per 512 answers |
+| *Owner:* send it, and later get the results | `zerograd job push <run>`, `zerograd job fetch <run>` | 0 |
+| How many are right, how many loop | `zerograd score <run>`, `zerograd compare <run A> <run B>` | 0 |
+| Read some answers | `zerograd answers <run>`, `zerograd answers <run> <id>` | 0 |
+| Mark where loops begin | `zerograd label <run>` | 0 |
+| Prepare a job that records the model's internal values on them | `zerograd job make record <model> --texts runs/<run>/texts.jsonl` | 1 per 1,024 texts |
+| *Owner:* send it, get the results | as above | 0 |
+| Find where the loops come from | `mean-diff`, `contrib`, `align`, `lens`, `similar`, `inspect` | 0 |
+| Write an edit and apply it | `zerograd check edits/<name>.zg`, `zerograd apply edits/<name>.zg` | 0 |
+
+Then the next round starts with the edited model and the same questions.
+
+The author can only read answers of runs it made itself in author mode. Of your runs it sees the totals, and of runs on test questions nothing.
+
 ## End
 
 1. Check that Claude has updated `edits/notes.md`, then leave the session with `/exit`.
