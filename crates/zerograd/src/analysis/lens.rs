@@ -46,9 +46,9 @@ pub fn final_logits(m: &ModelBytes, inv: &Inventory, h: &[f32], eps: f64) -> any
     through_output(m, inv, &h.iter().map(|&x| x as f64 / size).collect::<Vec<_>>())
 }
 
-/// The text of every token.
+/// The text of every token, as bytes: a token can hold part of a character.
 pub struct Vocab {
-    texts: HashMap<u32, String>,
+    tokens: HashMap<u32, Vec<u8>>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +79,16 @@ fn byte_table() -> HashMap<char, u8> {
         .collect()
 }
 
+/// Bytes as text. Those that aren't whole characters are shown as \xC3.
+fn shown(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for chunk in bytes.utf8_chunks() {
+        text += chunk.valid();
+        chunk.invalid().iter().for_each(|b| text += &format!("\\x{b:02X}"));
+    }
+    text
+}
+
 impl Vocab {
     /// Reads `vocab.json` and the special tokens in `tokenizer.json`.
     pub fn load(base_dir: &Path) -> anyhow::Result<Vocab> {
@@ -86,25 +96,30 @@ impl Vocab {
         let words: HashMap<String, u32> = serde_json::from_str(&read("vocab.json")?).context("vocab.json")?;
         let special: Tokenizer = serde_json::from_str(&read("tokenizer.json")?).context("tokenizer.json")?;
         let table = byte_table();
-        let mut texts = HashMap::with_capacity(words.len());
+        let mut tokens = HashMap::with_capacity(words.len());
         for (word, id) in words {
             let bytes: Option<Vec<u8>> = word.chars().map(|c| table.get(&c).copied()).collect();
-            let bytes = bytes.with_context(|| format!("vocab.json: {word:?} is not in the byte-level encoding"))?;
-            // A token can hold part of a character; those bytes are shown as \xC3.
-            let mut text = String::new();
-            for chunk in bytes.utf8_chunks() {
-                text += chunk.valid();
-                chunk.invalid().iter().for_each(|b| text += &format!("\\x{b:02X}"));
-            }
-            texts.insert(id, text);
+            tokens.insert(id, bytes.with_context(|| format!("vocab.json: {word:?} is not in the byte-level encoding"))?);
         }
-        texts.extend(special.added_tokens.into_iter().map(|t| (t.id, t.content)));
-        Ok(Vocab { texts })
+        tokens.extend(special.added_tokens.into_iter().map(|t| (t.id, t.content.into_bytes())));
+        Ok(Vocab { tokens })
     }
 
     /// None for a row of `embed_tokens` that no token uses.
     pub fn text(&self, id: u32) -> Option<String> {
-        self.texts.get(&id).cloned()
+        self.tokens.get(&id).map(|b| shown(b))
+    }
+
+    /// The text of several tokens in a row. An unknown token is shown as [?].
+    pub fn decode(&self, ids: &[i32]) -> String {
+        let mut bytes = Vec::new();
+        for &id in ids {
+            let known = u32::try_from(id).ok().and_then(|id| self.tokens.get(&id));
+            bytes.extend_from_slice(known.map_or(b"[?]", |b| b));
+        }
+        // Control characters could change what the terminal shows.
+        let visible = |c: char| if c.is_control() && c != '\n' && c != '\t' { c.escape_debug().to_string() } else { c.into() };
+        shown(&bytes).chars().map(visible).collect()
     }
 }
 
@@ -120,7 +135,7 @@ pub fn quoted(text: &str) -> String {
 /// Every token with a text as (id, score), the highest first. Scores are in
 /// standard deviations from the average token.
 pub fn ranked(scores: &[f32], vocab: &Vocab) -> Vec<(u32, f64)> {
-    let known = scores.iter().enumerate().map(|(i, &s)| (i as u32, s as f64)).filter(|(i, _)| vocab.texts.contains_key(i));
+    let known = scores.iter().enumerate().map(|(i, &s)| (i as u32, s as f64)).filter(|(i, _)| vocab.tokens.contains_key(i));
     let mut all: Vec<(u32, f64)> = known.collect();
     let n = all.len() as f64;
     let mean = all.iter().map(|t| t.1).sum::<f64>() / n;

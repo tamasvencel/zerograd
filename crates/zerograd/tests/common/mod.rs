@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use zerograd::context::Context;
 use zerograd::engine::Point;
 use zerograd::fingerprint::Fingerprint;
+use zerograd::generate::{open_run, Answer, Job, Settings, Stop};
 use zerograd::model::{TensorEntry, MTP_PREFIX, TEXT_PREFIX, VISION_PREFIX};
 use zerograd::record::Recorder;
 
@@ -156,4 +157,42 @@ pub fn saved_run_of(t: &Tiny, model: &Fingerprint, kind: &str, finished: bool, s
         zerograd::run::finish(&dir, record).unwrap();
     }
     id
+}
+
+/// A made-up answer. Its text must never show up in a command's output.
+pub fn answer(id: &str, tokens: Vec<i32>, stop: Stop) -> Answer {
+    Answer { id: id.into(), sample: 0, seed: 1, tokens, text: "canary".into(), stop, seconds: 1.0 }
+}
+
+/// Saves a finished generation run with these answers to `problems` (a problems
+/// file's text), and returns its id.
+pub fn answered(t: &Tiny, answers: &[Answer], settings: Settings, questions: usize, problems: &str) -> String {
+    let job = Job {
+        release: t.ctx.base.id.clone(),
+        format: zerograd::gguf::Format::F32,
+        settings,
+        parallel: 2,
+        problems: Fingerprint::of_bytes(problems.as_bytes()),
+        questions,
+    };
+    let (record, dir) = open_run(&t.ctx, &job, None).unwrap();
+    let lines: String = answers.iter().map(|a| serde_json::to_string(a).unwrap() + "\n").collect();
+    std::fs::write(dir.join("answers.jsonl"), lines).unwrap();
+    std::fs::write(dir.join("problems.jsonl"), problems).unwrap();
+    zerograd::run::finish(&dir, record).unwrap().id
+}
+
+/// Writes data/manifest.json, listing files as (name, content, sealed), and the files.
+pub fn write_data(t: &Tiny, files: &[(&str, &str, bool)]) {
+    let data = t.ctx.root.join("data");
+    let mut listed = serde_json::Map::new();
+    for (name, content, sealed) in files {
+        std::fs::create_dir_all(data.join(name).parent().unwrap()).unwrap();
+        std::fs::write(data.join(name), content).unwrap();
+        let info = serde_json::json!({
+            "count": content.lines().count(), "fingerprint": Fingerprint::of_bytes(content.as_bytes()), "sealed": sealed,
+        });
+        listed.insert(name.to_string(), info);
+    }
+    std::fs::write(data.join("manifest.json"), serde_json::json!({ "files": listed }).to_string()).unwrap();
 }

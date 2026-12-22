@@ -197,7 +197,7 @@ Decisions:
 - **Sealed runs show nothing:** `answers`, `label` and `record` refuse a run or file whose questions are sealed according to the manifest, in author mode or not. In author mode, `compare`, `score` and `brief` show no numbers for sealed runs either.
 - None of these commands costs a practice run: the answers were paid for when they were generated. `record` on the labelled texts does cost.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -208,10 +208,18 @@ Decisions:
 | `labels_follow_the_loop` | an answer with a loop from 1,300: `before_loop` 1,300 positions, `loop` at most 1,024 |
 | `prompt_is_read_first` | `"prompt"` plus `ids` with a span: the span's label lands on the right positions (real tokenizer replaced by a fake) |
 
-- [ ] **Step 2:** Run `cargo test --test answers`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test` and `build-engine.cmd test`. Expected: all pass.
+- [x] **Step 2:** Run `cargo test --test answers`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test` and `build-engine.cmd test`. Expected: all pass.
 - [ ] **Commit** (owner): `let the author pick practice questions, read answers and label loops`
+
+**Result (2026-12-22):** built as planned, with these changes:
+- **In author mode, `answers` and `label` only open runs that the author generated** (the exposure log shows which). The plan said reading is free because the answers were paid for, but that isn't true for the owner's runs, such as the early-stop check. The author still sees the loop rates of those.
+- `generate` keeps a copy of the questions in the run folder (`problems.jsonl`), so answers can be shown with their question. Older runs don't have it.
+- A copy of a sealed file is refused in author mode wherever it lies, for every command.
+- `pick --out` only accepts a new file `edits/<name>.jsonl`.
+- `label` leaves an answer out only if the part it keeps has an unknown token.
+- Whether an answer is right or wrong will be shown by `answers` once Task 4 can score.
 
 ---
 

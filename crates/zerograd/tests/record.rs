@@ -4,7 +4,7 @@ mod common;
 
 use common::{recorded, rows, saved_run, tiny};
 use zerograd::engine::Point;
-use zerograd::record::{parse_layers, parse_texts, Recorder, Recording, Sums};
+use zerograd::record::{parse_layers, parse_texts, prepare, Recorder, Recording, Sums};
 
 #[test]
 fn sums_match_hand_values() {
@@ -101,6 +101,18 @@ fn bad_texts_are_refused_with_their_line() {
         assert!(e.contains("line 2"), "{bad}: {e}");
     }
     assert!(parse_texts("\n").is_err());
+}
+
+#[test]
+fn prompt_is_read_first() {
+    let line = r#"{"id":"a","prompt":"why?","ids":[1,2,3],"label":"before_loop","spans":[{"start":1,"end":3,"label":"loop"}]}"#;
+    // A made-up tokenizer: one token per character.
+    let tokenize = |text: &str| Ok(text.bytes().map(i32::from).collect());
+    let texts = prepare(&parse_texts(line).unwrap(), 200, &tokenize).unwrap();
+    assert_eq!(texts[0].ids, [b'w' as i32, b'h' as i32, b'y' as i32, b'?' as i32, 1, 2, 3]);
+    assert_eq!(texts[0].labels, ["prompt", "prompt", "prompt", "prompt", "before_loop", "loop", "loop"]);
+    assert!(prepare(&parse_texts(line).unwrap(), 100, &tokenize).is_err()); // "w" is 119
+    assert!(parse_texts(r#"{"id":"a","prompt":"","ids":[1],"label":"x"}"#).is_err());
 }
 
 #[test]

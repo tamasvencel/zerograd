@@ -3,7 +3,8 @@
 //! It is on while the file `logs/author-mode` exists. While it is on:
 //! - every command and its output goes into the exposure log before it is shown;
 //! - generating and reading use up practice runs, and there are 50 in total;
-//! - paths inside `data/sealed/` are refused;
+//! - answers can only be read if the author paid for them with practice runs;
+//! - paths inside `data/sealed/` are refused, and so are copies of those files;
 //! - commands that belong to the owner are refused.
 
 use std::collections::BTreeMap;
@@ -83,6 +84,19 @@ pub fn refund(root: &Path, seq: u64, why: &str) -> anyhow::Result<i64> {
     })
 }
 
+/// Whether the author generated this run, according to the log: a `generate` or
+/// `job make` command printed its name. Continuing the owner's run with
+/// `--resume` doesn't count.
+pub fn made_run(root: &Path, run: &str) -> anyhow::Result<bool> {
+    Ok(Log::open(root)?.entries().iter().any(|e| {
+        let words: Vec<&str> = e.args.iter().map(String::as_str).collect();
+        e.kind == Kind::Command
+            && matches!(words[..], ["generate", ..] | ["job", "make", ..])
+            && !words.iter().any(|w| w.starts_with("--resume"))
+            && e.output.lines().any(|l| l.strip_prefix("run:").is_some_and(|name| name.trim() == run))
+    }))
+}
+
 /// Resolves `.` and `..` by name, without needing the file to exist.
 fn tidy(path: &Path) -> anyhow::Result<PathBuf> {
     let mut out = PathBuf::new();
@@ -100,7 +114,7 @@ fn tidy(path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 /// In author mode, refuses a path inside `data/sealed/`, also one that gets
-/// there through `..` or a link.
+/// there through `..` or a link, and a copy of a sealed file anywhere else.
 pub fn check_path(root: &Path, path: &Path) -> anyhow::Result<()> {
     if !is_on(root) {
         return Ok(());
@@ -111,7 +125,11 @@ pub fn check_path(root: &Path, path: &Path) -> anyhow::Result<()> {
         (Ok(p), Ok(s)) => p.starts_with(s),
         _ => false,
     };
-    if by_name || by_link {
+    let by_content = || match path.is_file() {
+        true => crate::data::is_sealed(root, &crate::fingerprint::Fingerprint::of_file(&path)?),
+        false => Ok(false),
+    };
+    if by_name || by_link || by_content()? {
         bail!("{} is sealed: the author must not see it", path.display());
     }
     Ok(())

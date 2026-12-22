@@ -86,7 +86,8 @@ pub fn create(
     Ok((record, dir))
 }
 
-/// Fingerprints every file directly in the run folder and marks the run as finished.
+/// Fingerprints every file directly in the run folder and marks the run as
+/// finished. `texts.jsonl` is left out: `label` makes it later, from the results.
 pub fn finish(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
     if record.finished.is_some() {
         bail!("run {} is already finished", record.id);
@@ -94,7 +95,7 @@ pub fn finish(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if entry.file_type()?.is_file() && name != "run.json" {
+        if entry.file_type()?.is_file() && name != "run.json" && name != "texts.jsonl" {
             record.outputs.insert(name, Fingerprint::of_file(&entry.path())?);
         }
     }

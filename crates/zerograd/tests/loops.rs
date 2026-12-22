@@ -4,9 +4,8 @@ mod common;
 
 use std::ops::Range;
 
-use common::{cli, tiny, Tiny};
-use zerograd::fingerprint::Fingerprint;
-use zerograd::generate::{open_run, Answer, Job, Settings, Stop, UNKNOWN_TOKEN};
+use common::{answer, cli, tiny, Tiny};
+use zerograd::generate::{Answer, Settings, Stop, UNKNOWN_TOKEN};
 use zerograd::loops::{check, find, CheckResult, Detector, Loop, RULES};
 
 fn tokens(range: Range<i32>) -> Vec<i32> {
@@ -84,10 +83,6 @@ fn find_and_push_agree() {
     }
 }
 
-fn answer(id: &str, tokens: Vec<i32>, stop: Stop) -> Answer {
-    Answer { id: id.into(), sample: 0, seed: 1, tokens, text: "canary".into(), stop, seconds: 1.0 }
-}
-
 fn four() -> Vec<Answer> {
     vec![
         answer("a", looping(8000), Stop::Limit),
@@ -121,20 +116,8 @@ fn passing_needs_enough_loops_and_few_mistakes() {
     assert!(!c(299, 0).passes() && !c(0, 0).passes());
 }
 
-/// A finished run with these answers.
 fn saved(t: &Tiny, answers: &[Answer], settings: Settings, questions: usize) -> String {
-    let job = Job {
-        release: t.ctx.base.id.clone(),
-        format: zerograd::gguf::Format::F32,
-        settings,
-        parallel: 2,
-        problems: Fingerprint::of_bytes(b"x"),
-        questions,
-    };
-    let (record, dir) = open_run(&t.ctx, &job, None).unwrap();
-    let lines: String = answers.iter().map(|a| serde_json::to_string(a).unwrap() + "\n").collect();
-    std::fs::write(dir.join("answers.jsonl"), lines).unwrap();
-    zerograd::run::finish(&dir, record).unwrap().id
+    common::answered(t, answers, settings, questions, "x")
 }
 
 #[test]

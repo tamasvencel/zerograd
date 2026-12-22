@@ -7,6 +7,8 @@
 //! `{"id": "a", "text": "..." or "ids": [..], "label": "finished",
 //!   "spans": [{"start": 3, "end": 9, "label": "loop"}]}`.
 //! A position gets its span's label if a span covers it, otherwise the text's.
+//! An optional `"prompt"` is read before the rest and labelled `prompt`; spans
+//! count from after it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -50,6 +52,7 @@ impl Sums {
 #[serde(deny_unknown_fields)]
 struct Line {
     id: String,
+    prompt: Option<String>,
     text: Option<String>,
     ids: Option<Vec<i64>>,
     label: String,
@@ -78,6 +81,8 @@ pub struct TextInput {
     /// Counted from 1, for error messages.
     pub line: usize,
     pub id: String,
+    /// Text that comes before the content.
+    pub prompt: Option<String>,
     pub content: Content,
     pub label: String,
     pub spans: Vec<Span>,
@@ -130,7 +135,8 @@ pub fn parse_texts(content: &str) -> anyhow::Result<Vec<TextInput>> {
             ),
             _ => bail!("line {line}: give exactly one of \"text\" and \"ids\""),
         };
-        let input = TextInput { line, id: l.id, content, label: l.label, spans: l.spans };
+        ensure!(l.prompt.as_deref() != Some(""), "line {line}: the prompt is empty");
+        let input = TextInput { line, id: l.id, prompt: l.prompt, content, label: l.label, spans: l.spans };
         match &input.content {
             Content::Ids(ids) => drop(input.labels(ids.len())?),
             Content::Text(text) => ensure!(!text.is_empty(), "line {line}: the text is empty"),
@@ -459,6 +465,7 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
     ensure!(!o.points.is_empty(), "nothing to record");
     let file = o.texts_file.display().to_string();
     let content = std::fs::read_to_string(&o.texts_file).with_context(|| format!("reading {file}"))?;
+    ensure!(!crate::data::is_sealed(&ctx.root, &Fingerprint::of_bytes(content.as_bytes()))?, "{file} is sealed test data");
     let texts = parse_texts(&content).context(file)?;
     let layers: BTreeSet<u32> = o.points.iter().map(|p| p.1).collect();
     let names: BTreeSet<&str> = o.points.iter().map(|p| p.0.name()).collect();
@@ -466,6 +473,37 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
         "layers": layers, "points": names, "sample": o.sample, "seed": o.seed, "texts": texts.len(),
     });
     Ok(Plan { texts, content, release: crate::release::full_id(ctx, id)?, settings })
+}
+
+/// A text ready to read: its tokens and one label per token.
+pub struct Tokenized {
+    pub ids: Vec<i32>,
+    pub labels: Vec<String>,
+}
+
+/// Tokenizes every text and checks all of them, before anything is recorded.
+pub fn prepare(
+    texts: &[TextInput],
+    vocab: i32,
+    tokenize: &dyn Fn(&str) -> anyhow::Result<Vec<i32>>,
+) -> anyhow::Result<Vec<Tokenized>> {
+    texts
+        .iter()
+        .map(|t| {
+            let mut ids = t.prompt.as_deref().map_or(Ok(Vec::new()), tokenize)?;
+            let mut labels = vec!["prompt".to_string(); ids.len()];
+            let content = match &t.content {
+                Content::Text(text) => tokenize(text)?,
+                Content::Ids(ids) => ids.clone(),
+            };
+            labels.extend(t.labels(content.len())?);
+            ids.extend(content);
+            if let Some(bad) = ids.iter().find(|&&i| i < 0 || i >= vocab) {
+                bail!("line {}: token id {bad} is outside the vocabulary of {vocab}", t.line);
+            }
+            Ok(Tokenized { ids, labels })
+        })
+        .collect()
 }
 
 #[cfg(feature = "engine")]
@@ -477,36 +515,12 @@ mod with_engine {
 
     use anyhow::{ensure, Context as _};
 
-    use super::{plan, Content, Options, Recorder, TextInput};
+    use super::{plan, prepare, Options, Recorder, Tokenized};
     use crate::context::Context;
     use crate::engine::{Engine, Point};
     use crate::fingerprint::Fingerprint;
     use crate::gguf::Format;
     use crate::run::RunRecord;
-
-    /// A text ready to read: its tokens and one label per token.
-    pub struct Tokenized {
-        pub ids: Vec<i32>,
-        pub labels: Vec<String>,
-    }
-
-    /// Tokenizes every text and checks all of them, before anything is recorded.
-    pub fn prepare(engine: &Engine, texts: &[TextInput]) -> anyhow::Result<Vec<Tokenized>> {
-        texts
-            .iter()
-            .map(|t| {
-                let ids = match &t.content {
-                    Content::Text(text) => engine.tokenize(text)?,
-                    Content::Ids(ids) => ids.clone(),
-                };
-                let vocab = engine.vocab_size();
-                if let Some(bad) = ids.iter().find(|&&i| i < 0 || i >= vocab) {
-                    anyhow::bail!("line {}: token id {bad} is outside the vocabulary of {vocab}", t.line);
-                }
-                Ok(Tokenized { labels: t.labels(ids.len())?, ids })
-            })
-            .collect()
-    }
 
     /// Reads every text through the model, recording into `rec`.
     pub fn read_all(engine: &Engine, texts: &[Tokenized], rec: &mut Recorder) -> anyhow::Result<()> {
@@ -548,7 +562,7 @@ mod with_engine {
             }
         };
         let engine = Engine::load(&crate::gguf::ensure(ctx, id, Format::F32)?)?;
-        let texts = prepare(&engine, &plan.texts).with_context(|| o.texts_file.display().to_string())?;
+        let texts = prepare(&plan.texts, engine.vocab_size(), &|text| engine.tokenize(text)).with_context(|| o.texts_file.display().to_string())?;
         reserve(texts.len())?;
         let (run, dir) = match made {
             Some(made) => made,

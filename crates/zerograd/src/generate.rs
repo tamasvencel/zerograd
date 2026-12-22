@@ -127,7 +127,7 @@ pub fn request_body(prompt: &str, s: &Settings, seed: u32) -> serde_json::Value 
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Stop {
     /// The model ended the answer itself.
@@ -136,6 +136,16 @@ pub enum Stop {
     Limit,
     /// The `Watch` cut it off.
     Cut,
+}
+
+impl Stop {
+    pub fn name(self) -> &'static str {
+        match self {
+            Stop::Finished => "finished",
+            Stop::Limit => "limit",
+            Stop::Cut => "cut",
+        }
+    }
 }
 
 /// One line of `answers.jsonl`.
@@ -471,7 +481,7 @@ pub fn generate(
     reserve: &mut dyn FnMut(usize) -> anyhow::Result<()>,
 ) -> anyhow::Result<(RunRecord, Outcome)> {
     let begun = Instant::now();
-    let Plan { problems, job, context, .. } = plan(ctx, id, o)?;
+    let Plan { problems, content, job, context } = plan(ctx, id, o)?;
     let program = crate::server::program(&ctx.root)?;
     let gguf = crate::gguf::ensure(ctx, id, o.format)?;
     let gpus = if o.gpus.is_empty() { vec![None] } else { o.gpus.iter().copied().map(Some).collect() };
@@ -494,6 +504,8 @@ pub fn generate(
             open_run(ctx, &job, None)?
         }
     };
+    // Kept with the answers, so they can be read together later.
+    std::fs::write(dir.join("problems.jsonl"), content)?;
     let deadline = o.max_time.map(|t| begun + t);
     let path = dir.join("answers.jsonl");
     let outcome = generate_all(&urls, o.parallel, &problems, &o.settings, &path, deadline, &|| o.settings.watch())

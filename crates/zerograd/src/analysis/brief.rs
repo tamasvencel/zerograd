@@ -37,6 +37,9 @@ fn run_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
     if r.kind != "generate" {
         return Ok(format!("{start}, {}, {} texts", r.kind, r.settings["texts"]));
     }
+    if crate::author::is_on(&ctx.root) && crate::data::sealed_run(&ctx.root, &r)? {
+        return Ok(format!("{start}, a run on sealed test questions"));
+    }
     let a = super::compare::read_answers::<super::compare::AnswerInfo>(ctx, id)?;
     let n = a.answers.len();
     if a.missing > 0 || n == 0 {

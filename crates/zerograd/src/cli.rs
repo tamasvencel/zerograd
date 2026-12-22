@@ -186,6 +186,59 @@ enum Command {
     /// with other questions of the same kind. Only the model may differ between
     /// the two runs.
     Compare { run_a: String, run_b: String },
+    /// Pick random practice questions and write them to a file for `generate`.
+    Pick {
+        #[arg(long)]
+        count: usize,
+        /// The same seed always picks the same questions.
+        #[arg(long)]
+        seed: u64,
+        /// Only from this source; without it, from both.
+        #[arg(long, value_parser = ["gsm8k", "math"])]
+        from: Option<String>,
+        /// edits/<name>.jsonl, a new file.
+        #[arg(long)]
+        out: String,
+    },
+    /// List a run's answers, or read part of one.
+    ///
+    /// Without an id: how each answer ended, its length, and where its loop
+    /// begins. With an id: the question and some of the answer's text. Counts
+    /// are in tokens. This doesn't cost practice runs, but the author can only
+    /// read answers that were generated with practice runs.
+    Answers {
+        run: String,
+        id: Option<String>,
+        /// Only list answers that ended this way.
+        #[arg(long, value_enum, conflicts_with = "id")]
+        stop: Option<crate::generate::Stop>,
+        /// How many answers to list.
+        #[arg(long, default_value_t = 40, value_parser = clap::value_parser!(u16).range(1..=50), conflicts_with = "id")]
+        top: u16,
+        /// Which answer to the question.
+        #[arg(long, default_value_t = 0, requires = "id")]
+        sample: u32,
+        /// The first token to show.
+        #[arg(long, default_value_t = 0, requires = "id")]
+        from: usize,
+        /// How many tokens to show, at most 1000.
+        #[arg(long, default_value_t = 400, value_parser = clap::value_parser!(u16).range(1..=1000), requires = "id")]
+        tokens: u16,
+    },
+    /// Turn a run's answers into labelled texts for `record`.
+    ///
+    /// Labels: prompt (the question), finished (an answer that ended by
+    /// itself), before_loop and loop (an answer with a loop), limit (one that
+    /// reached the token limit without a loop).
+    Label {
+        run: String,
+        /// How many tokens of each loop to keep.
+        #[arg(long, default_value_t = 1024)]
+        after_loop: usize,
+        /// How many tokens of each answer to keep.
+        #[arg(long, default_value_t = 8192)]
+        max_tokens: usize,
+    },
     /// Whether answers can safely be stopped once they repeat themselves (owner only).
     ///
     /// Takes a run without --stop-loops and checks, for each rule, how many of
@@ -753,6 +806,12 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
         Command::Compare { run_a, run_b } => {
             use crate::analysis::{compare, Table};
             let ctx = Context::open(root)?;
+            for run in [&run_a, &run_b] {
+                ensure!(
+                    !author::is_on(root) || !crate::data::sealed_run(root, &crate::run::load(&ctx, run)?.0)?,
+                    "{run} is on sealed test questions, so the author sees no numbers of it"
+                );
+            }
             let c = compare::compare(&ctx, &run_a, &run_b)?;
             for (name, side) in [("A", &c.a), ("B", &c.b)] {
                 let model = if side.run.release == ctx.base.id { "base" } else { side.run.release.short() };
@@ -774,6 +833,64 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                     let what = if side.finished == 0 { "no" } else { "every" };
                     writeln!(out, "note: {what} answer of {name} finished, so its interval says little")?;
                 }
+            }
+        }
+        Command::Pick { count, seed, from, out: file } => {
+            let name = file.strip_prefix("edits/").and_then(|f| f.strip_suffix(".jsonl"));
+            ensure!(name.is_some_and(crate::measured::valid_part), "--out must be edits/<name>.jsonl");
+            let path = root.join(&file);
+            ensure!(!path.exists(), "{file} already exists");
+            let questions = crate::data::pick(root, count, seed, from.as_deref())?;
+            std::fs::create_dir_all(root.join("edits"))?;
+            std::fs::write(path, questions)?;
+            writeln!(out, "{count} questions in {file}")?;
+        }
+        Command::Answers { run, id: None, stop, top, .. } => {
+            use crate::analysis::Table;
+            use crate::generate::Stop;
+            let all = crate::answers::open(&Context::open(root)?, &run)?;
+            let mut answers: Vec<_> = all.answers.iter().map(|a| (a, crate::answers::loop_in(a))).collect();
+            answers.sort_by_key(|(a, _)| (&a.id, a.sample));
+            let count = |stop: Stop| all.answers.iter().filter(|a| a.stop == stop).count();
+            let loops = answers.iter().filter(|(_, l)| l.is_some()).count();
+            writeln!(
+                out,
+                "{} answers: {} finished, {} hit the limit, {} cut, {loops} with a loop",
+                answers.len(),
+                count(Stop::Finished),
+                count(Stop::Limit),
+                count(Stop::Cut)
+            )?;
+            if all.missing > 0 {
+                writeln!(out, "{} more are missing", all.missing)?;
+            }
+            answers.retain(|(a, _)| stop.is_none_or(|s| a.stop == s));
+            let mut table = Table::new(&["id", "sample", "ended", "tokens", "loop from"]);
+            for (a, found) in answers.iter().take(top.into()) {
+                let start = found.map_or("-".into(), |l| l.start.to_string());
+                table.row(vec![a.id.clone(), a.sample.to_string(), a.stop.name().into(), a.tokens.len().to_string(), start]);
+            }
+            table.print(out)?;
+            writeln!(out, "{} of {} shown", answers.len().min(top.into()), answers.len())?;
+        }
+        Command::Answers { run, id: Some(id), sample, from, tokens, .. } => {
+            let ctx = Context::open(root)?;
+            let p = crate::answers::part(&ctx, &run, &id, sample, from, tokens.into())?;
+            let vocab = crate::analysis::lens::Vocab::load(&root.join(&ctx.base.dir))?;
+            let found = p.found.map_or("no loop".into(), |l| format!("loop from about token {}", l.start));
+            writeln!(out, "{id} sample {sample}: {}, {found}", p.answer.stop.name())?;
+            writeln!(out, "--- question\n{}", p.question)?;
+            writeln!(out, "--- answer, tokens {} to {} of {}", p.start, p.end, p.answer.tokens.len())?;
+            writeln!(out, "{}", vocab.decode(&p.answer.tokens[p.start..p.end]))?;
+        }
+        Command::Label { run, after_loop, max_tokens } => {
+            let l = crate::answers::label(&Context::open(root)?, &run, after_loop, max_tokens)?;
+            writeln!(out, "texts: {} in runs/{run}/texts.jsonl", l.texts)?;
+            for (label, n) in &l.positions {
+                writeln!(out, "{label}: {n} positions")?;
+            }
+            if l.left_out > 0 {
+                writeln!(out, "left out: {} (empty, or with a token whose id is unknown)", l.left_out)?;
             }
         }
         Command::LoopCheck { run } => {
