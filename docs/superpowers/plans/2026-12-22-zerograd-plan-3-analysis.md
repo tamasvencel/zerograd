@@ -301,15 +301,17 @@ The commands are tried on a question whose answer is known: French text against 
 - Create: `docs/results/m3-analysis-check.md`, `tools/reference/languages.jsonl` (20 short everyday English texts and the same 20 in French, labels `english` and `french`, alternating)
 - Modify: `author/start.py` (`RULES`), `author/README.md`, `author/test_guard.py`
 
-- [ ] **Step 1: Write the pass rules** into `m3-analysis-check.md` before running anything:
+- [x] **Step 1: Write the pass rules** into `m3-analysis-check.md` before running anything:
   1. `mean-diff` French minus English, `residual`, layer 23: the two halves agree with cosine above 0.5.
   2. `lens` of that vector: at least 10 of the top 20 tokens are French words or word pieces, and at most 2 of the bottom 20 are. Tokens that fit both languages count for neither.
   3. The sum check inside `contrib` passes at every layer.
   4. The largest rise along that vector in `contrib --layer 0-23` is reported as it is, with no pass rule.
-- [ ] **Step 2: Run it** in a scratch copy with hard links to the model (`target/check/`; zerograd works on the folder it is started from), so that `brief` in the real project stays clean: `record` all layers and points (a few minutes on the laptop), then every command of this plan once. If a rule fails, find out why before changing anything, and report the first result too.
-- [ ] **Step 3:** Add to `RULES` in `author/start.py`: start with `zerograd brief`; keep notes for the next session in `edits/notes.md`, because nothing else is remembered. Describe both in `author/README.md`.
-- [ ] **Step 4:** Add the new commands with typical arguments to `test_guard.py` (they must pass the guard), then run `python author/test_guard.py`. Expected: OK.
-- [ ] **Step 5:** Write down the results, the time each command took and its number of lines, and delete `target/check/`.
+- [x] **Step 2: Run it** in a scratch copy with hard links to the model (`target/check/`; zerograd works on the folder it is started from), so that `brief` in the real project stays clean: `record` all layers and points (a few minutes on the laptop), then every command of this plan once. If a rule fails, find out why before changing anything, and report the first result too.
+- [x] **Step 3:** Add to `RULES` in `author/start.py`: start with `zerograd brief`; keep notes for the next session in `edits/notes.md`, because nothing else is remembered. Describe both in `author/README.md`.
+- [x] **Step 4:** Add the new commands with typical arguments to `test_guard.py` (they must pass the guard), then run `python author/test_guard.py`. Expected: OK.
+- [x] **Step 5:** Write down the results, the time each command took and its number of lines, and delete `target/check/`.
+> **Result (2026-12-22):** done, all rules passed (`docs/results/m3-analysis-check.md`). It also exposed a wrong setting name in `brief` and two misleading messages, now fixed. 144 tests and the guard tests pass. The owner should repeat the lock test before the first authoring session, because `author/start.py` changed (only its instructions).
+
 - [ ] **Commit** (owner): `check the analysis commands on a question with a known answer`
 
 ## After this plan

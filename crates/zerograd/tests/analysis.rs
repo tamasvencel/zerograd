@@ -10,7 +10,7 @@ use zerograd::analysis::weights::{align, contributions};
 use zerograd::edit::{parse_edit, VectorSource};
 use zerograd::engine::Point;
 use zerograd::fingerprint::Fingerprint;
-use zerograd::generate::Stop;
+use zerograd::generate::{open_run, Job, Settings, Stop};
 use zerograd::measured::{load_measured, save_measured, save_or_same};
 use zerograd::model::ModelBytes;
 use zerograd::record::{Recorder, Recording};
@@ -415,11 +415,16 @@ fn loop_rate_averages_within_problems() {
 /// A finished generation run: one answer per entry of `stops`, all problems
 /// different. `questions` is how many it was asked.
 fn answer_run(t: &Tiny, stops: &[&str], questions: usize, max_tokens: u32, problems: &str) -> String {
-    let settings = serde_json::json!({ "samples": 1, "questions": questions, "max_tokens": max_tokens });
-    let inputs = std::collections::BTreeMap::from([("problems".to_string(), Fingerprint::of_bytes(problems.as_bytes()))]);
-    let format = zerograd::gguf::Format::F32;
-    let (record, dir) =
-        zerograd::run::create(&t.ctx, "generate", &t.ctx.base.id, format, settings, inputs).unwrap();
+    // Through the real code, so the settings have the names that real runs use.
+    let job = Job {
+        release: t.ctx.base.id.clone(),
+        format: zerograd::gguf::Format::F32,
+        settings: Settings { max_tokens, samples: 1, ..Settings::default() },
+        parallel: 2,
+        problems: Fingerprint::of_bytes(problems.as_bytes()),
+        questions,
+    };
+    let (record, dir) = open_run(&t.ctx, &job, None).unwrap();
     let lines = stops.iter().enumerate().map(|(i, stop)| {
         let tokens = vec![7; if *stop == "finished" { 100 } else { 300 }];
         let answer = serde_json::json!({
@@ -446,7 +451,7 @@ fn compare_is_paired() {
 
     let (code, out) = cli(&t, &["compare", &a, &b]);
     assert!(code == 0 && out.contains("-25.0 %") && out.contains("100.0 %"), "{out}");
-    assert!(out.contains("every answer of A") && !out.contains("every answer of B"), "{out}");
+    assert!(out.contains("no answer of A finished") && !out.contains("answer of B finished,"), "{out}");
     assert!(!out.contains("canary"), "{out}");
 }
 
@@ -456,7 +461,7 @@ fn compare_refuses_different_settings() {
     let a = answer_run(&t, &["limit"; 4], 4, 300, "x");
     let error = |other: &str| format!("{:#}", compare(&t.ctx, &a, other).err().unwrap());
     let e = error(&answer_run(&t, &["limit"; 4], 4, 500, "x"));
-    assert!(e.contains("max_tokens") && e.contains("300") && e.contains("500"), "{e}");
+    assert!(e.contains("max-tokens") && e.contains("300") && e.contains("500"), "{e}");
     let e = error(&answer_run(&t, &["limit"; 4], 4, 300, "y"));
     assert!(e.contains("problems"), "{e}");
     let rec = recorded(PLAIN);
@@ -493,8 +498,8 @@ fn brief_survives_empty_and_broken_projects() {
     std::fs::write(t.ctx.root.join("logs/exposure.jsonl"), "damaged\n").unwrap();
     let (code, out) = cli(&t, &["brief"]);
     assert_eq!(code, 0, "{out}");
-    let line = |name: &str| out.lines().find(|l| l.contains(name)).unwrap_or_else(|| panic!("{name}:\n{out}"));
-    assert!(line(&good).contains("50.0 %"), "{out}");
+    let line = |name: &str| out.lines().find(|l| l.contains(&format!("{name}: "))).unwrap_or_else(|| panic!("{name}:\n{out}"));
+    assert!(line(&good).contains("50.0 %") && line(&good).contains("limit 300 tokens"), "{out}");
     assert!(line(&part).contains("3 of 4 answers missing") && !line(&part).contains('%'), "{out}");
     assert!(line(&going).contains("not finished"), "{out}");
     assert!(line("20990101-broken").contains("run.json"), "{out}");

@@ -29,7 +29,13 @@ class Guard(unittest.TestCase):
 
     def test_commands(self):
         for good in ["zerograd check edits/a.zg", "zerograd", "zerograd run show 20261222-1-x 2>&1",
-                     'zerograd import "a b" --label external', "zerograd job make --max-minutes 5 generate base --problems p.jsonl"]:
+                     'zerograd import "a b" --label external', "zerograd job make --max-minutes 5 generate base --problems p.jsonl",
+                     "zerograd brief", "zerograd compare 20261222-1-generate-base 20261222-2-generate-16fe4690ef1b",
+                     "zerograd mean-diff 20261222-1-record-base a.x b_y --at mlp_out --layer 0-23",
+                     "zerograd similar 20261222-1-record-base/a_minus_b.residual.L15 layers.15.mlp.down_proj/col/7",
+                     "zerograd inspect layers.15.mlp.down_proj --rows 0:3 --cols 5:9 --model 16fe4690ef1b",
+                     "zerograd align r-1/v layers.15.mlp.up_proj --rows --top 40",
+                     "zerograd contrib r-1 r-1/a_minus_b.residual.L15 a b --layer 3,15 --top 64", "zerograd lens r-1/v --top 50"]:
             self.assertEqual(self.call("Bash", command=good), 0, good)
         for bad in ["cat a.zg", "git show HEAD:docs/x.md", "zerograd check a; cat b", "zerograd check a && ls", "zerograd check a | cat",
                     "zerograd check $(cat ../x)", "zerograd check `ls`", 'zerograd check "$(ls)"', "zerograd check a > b", "zerograd check a\ncat b",

@@ -732,8 +732,10 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 table.row(cells.concat());
             }
             table.print(out)?;
-            // Measured on the original model with five random vectors.
-            writeln!(out, "of {} words and word pieces; a random vector reaches about 5 either way", ranked.len())?;
+            // Measured on the original model: five random vectors reached 4.8 to 5.3, and a
+            // clear direction (French minus English) no more than 5.8.
+            writeln!(out, "of {} words and word pieces", ranked.len())?;
+            writeln!(out, "a random vector scores up to about 5 too, so look for a common theme, not for high scores")?;
         }
         Command::Compare { run_a, run_b } => {
             use crate::analysis::{compare, Table};
@@ -756,8 +758,8 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             }
             for (name, side) in [("A", &c.a), ("B", &c.b)] {
                 if side.all_the_same {
-                    let what = if side.finished == 0 { "looped" } else { "finished" };
-                    writeln!(out, "note: every answer of {name} {what}, so its interval says little")?;
+                    let what = if side.finished == 0 { "no" } else { "every" };
+                    writeln!(out, "note: {what} answer of {name} finished, so its interval says little")?;
                 }
             }
         }

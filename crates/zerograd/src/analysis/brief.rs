@@ -42,7 +42,7 @@ fn run_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
     }
     let rates = super::compare::loop_rates(&a.answers);
     let rate = 100.0 * rates.iter().sum::<f64>() / rates.len() as f64;
-    Ok(format!("{start}, {n} answers, limit {} tokens, loop rate {rate:.1} %", r.settings["max_tokens"]))
+    Ok(format!("{start}, {n} answers, limit {} tokens, loop rate {rate:.1} %", r.settings["n_predict"]))
 }
 
 fn release_line(ctx: &Context, id: &str) -> anyhow::Result<String> {

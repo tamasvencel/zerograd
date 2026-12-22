@@ -137,7 +137,9 @@ fn same_task(a: &RunRecord, b: &RunRecord) -> anyhow::Result<()> {
     let (x, y) = (a.settings.as_object().unwrap_or(&empty), b.settings.as_object().unwrap_or(&empty));
     for name in x.keys().chain(y.keys()).collect::<BTreeSet<_>>() {
         if x.get(name) != y.get(name) {
-            differences.push(format!("{name} ({} and {})", a.settings[name], b.settings[name]));
+            // Runs store settings under llama-server's names.
+            let shown = if name == "n_predict" { "max-tokens" } else { name };
+            differences.push(format!("{shown} ({} and {})", a.settings[name], b.settings[name]));
         }
     }
     if !differences.is_empty() {

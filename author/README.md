@@ -20,9 +20,11 @@ In these sessions Claude can run `zerograd` and write files in `edits/`, and not
 
    It uses Opus 5.6 at max effort, which costs a lot of usage. Check `/usage` first.
 
+Claude starts by running `zerograd brief` and reading `edits/notes.md`, its own notes from the last session. It remembers nothing else.
+
 ## End
 
-1. Leave the session with `/exit`.
+1. Check that Claude has updated `edits/notes.md`, then leave the session with `/exit`.
 2. Turn author mode off, and confirm by typing `stop`:
 
        zerograd author stop
