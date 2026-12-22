@@ -116,11 +116,16 @@ Decisions:
 - MATH answers are the content of the last `\boxed{…}` in the official solution; GSM8K answers are what follows `####`.
 - The script prints counts and fingerprints, never a question. Running it again gives identical files.
 
-- [ ] **Step 1: Write the failing tests** (made-up questions only). Python: `near_copies_are_removed` (same text with other punctuation: removed; half of the 8-word sequences shared: removed; only the topic shared: kept), `answers_are_extracted` (nested braces in `\boxed{\frac{1}{2}}`; `#### 1,234` gives `1234`), `the_split_is_repeatable`. Rust: `manifest_knows_sealed_files` (a fingerprint listed as sealed is; an unknown one isn't; a missing manifest is an error naming the script).
-- [ ] **Step 2:** Run `python tools/data/test_prepare.py` and `cargo test --test data`. Expected: both fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the tests, then the script. Expected: 1,319, 500 and 541 sealed questions; close to MIT's 7,469 GSM8K and 7,275 MATH practice questions before the 400 are set aside. Explain any large difference.
+- [x] **Step 1: Write the failing tests** (made-up questions only). Python: `near_copies_are_removed` (same text with other punctuation: removed; half of the 8-word sequences shared: removed; only the topic shared: kept), `answers_are_extracted` (nested braces in `\boxed{\frac{1}{2}}`; `#### 1,234` gives `1234`), `the_split_is_repeatable`. Rust: `manifest_knows_sealed_files` (a fingerprint listed as sealed is; an unknown one isn't; a missing manifest is an error naming the script).
+- [x] **Step 2:** Run `python tools/data/test_prepare.py` and `cargo test --test data`. Expected: both fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the tests, then the script. Expected: 1,319, 500 and 541 sealed questions; close to MIT's 7,469 GSM8K and 7,275 MATH practice questions before the 400 are set aside. Explain any large difference.
 - [ ] **Commit** (owner): `prepare practice questions and sealed test questions with recorded sources`
+
+**Result (2026-12-22):** 500, 1,319 and 541 sealed questions; 14,508 in the pool and 400 set aside. A second run gives the same files.
+- GSM8K: 2 of 7,473 removed, 7,471 left (MIT: 7,469).
+- MATH: 63 of 7,500 removed, 7,437 left (MIT: 7,275, so 225 removed). We don't know MIT's exact rule. Sequence lengths from 5 to 13 words with our "half" rule remove 126 to 32 questions; removing every question that shares any 13 words in a row with a test question removes 172. So MIT's rule is probably stricter, and some of our practice questions may resemble a test question more than theirs do. The rule stays as planned: no training happens on practice questions, and the limit of 50 practice runs restricts how many the author can use.
+- One addition: a question is also removed if half of the *test* question's sequences occur in it, which catches a short test question inside a longer practice question.
 
 ---
 

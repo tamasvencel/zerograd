@@ -4,6 +4,7 @@ pub mod base;
 pub mod build;
 pub mod cli;
 pub mod context;
+pub mod data;
 pub mod edit;
 pub mod engine;
 pub mod fingerprint;

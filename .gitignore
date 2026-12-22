@@ -15,3 +15,5 @@ runs/*/*.jsonl
 runs/*/job/
 logs/author-mode
 logs/exposure.lock
+data/*
+!data/manifest.json

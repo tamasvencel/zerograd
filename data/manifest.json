@@ -1,0 +1,80 @@
+{
+  "sources": {
+    "gsm8k": {
+      "dataset": "openai/gsm8k",
+      "revision": "740312add88f781978c0658806c59bc2815b9866"
+    },
+    "math": {
+      "dataset": "EleutherAI/hendrycks_math",
+      "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3"
+    },
+    "math500": {
+      "dataset": "HuggingFaceH4/MATH-500",
+      "revision": "6e4ed1a2a79af7d8630a6b768ec859cb5af4d3be"
+    },
+    "ifeval": {
+      "dataset": "google/IFEval",
+      "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84"
+    }
+  },
+  "practice_questions": {
+    "gsm8k": 7473,
+    "math": 7500
+  },
+  "removed": {
+    "gsm8k": 2,
+    "math": 63
+  },
+  "files": {
+    "practice/pool.jsonl": {
+      "count": 14508,
+      "fingerprint": "sha256:c1ec3bafbe09b3805755013c72e5b6c775360f9450ccd59e4da2baa972aaaac2",
+      "sealed": false
+    },
+    "practice/pool.key.jsonl": {
+      "count": 14508,
+      "fingerprint": "sha256:a65f3dff21d2b749d70a19d512ffdaf745a79ff6a5a1d9634a7f221372f8436f",
+      "sealed": false
+    },
+    "practice/check.jsonl": {
+      "count": 400,
+      "fingerprint": "sha256:b7f701c53e137af9bd700d17102945795dbc0d7afd78e5b694f42053141688f6",
+      "sealed": false
+    },
+    "practice/check.key.jsonl": {
+      "count": 400,
+      "fingerprint": "sha256:9df125f4d61f6b437086016a21d66b7e5886f389e3427c55a12297dd07d7415e",
+      "sealed": false
+    },
+    "sealed/math500.jsonl": {
+      "count": 500,
+      "fingerprint": "sha256:caa97155c1dba5dc188661e5bba993e73d64477cad0b73654337d76438ac9d5d",
+      "sealed": true
+    },
+    "sealed/math500.key.jsonl": {
+      "count": 500,
+      "fingerprint": "sha256:2d7e28d9bd8e844be899bf83daf7a1723221eb454fa4db7460cc114ef342cb8a",
+      "sealed": true
+    },
+    "sealed/gsm8k.jsonl": {
+      "count": 1319,
+      "fingerprint": "sha256:9241df176784f2410be252e3f7b1fd7682db927bf58bb95604d4e7f1c5396fe7",
+      "sealed": true
+    },
+    "sealed/gsm8k.key.jsonl": {
+      "count": 1319,
+      "fingerprint": "sha256:916ab033df87658fba081526d9b20648972604be351bcf8c5694d5683c946744",
+      "sealed": true
+    },
+    "sealed/ifeval.jsonl": {
+      "count": 541,
+      "fingerprint": "sha256:f5b55ac653b7e6771c8e6d8a71ce5f75f586b55d6e360e593e93cf188eb4e182",
+      "sealed": true
+    },
+    "sealed/ifeval.key.jsonl": {
+      "count": 541,
+      "fingerprint": "sha256:c992c80d3818979c934bfb9ad2b88eacf038afdce2ab482f699ba5888229243e",
+      "sealed": true
+    }
+  }
+}
