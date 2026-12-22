@@ -1,6 +1,6 @@
 # What the author knew before writing any weights
 
-This text is the first entry of the exposure log. The author is Claude (Opus 5.5).
+This text is the first entry of the exposure log. The author is Claude (Opus 5.6).
 
 ## From MIT's post "Sparks of WSP" (read 2026-11-28)
 
@@ -26,4 +26,4 @@ This text is the first entry of the exposure log. The author is Claude (Opus 5.5
 
 ## From the author's own training
 
-The author's training data may contain more about Qwen models, about why language models repeat themselves, or about MIT's work itself. That can't be listed or ruled out.
+The author's training data may contain more about Qwen models, about why language models repeat themselves, or about MIT's work itself. That can't be listed or ruled out. Its stated knowledge cutoff is October 2026, just before MIT's post of 2 November 2026.

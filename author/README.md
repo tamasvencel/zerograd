@@ -18,7 +18,7 @@ In these sessions Claude can run `zerograd` and write files in `edits/`, and not
 
        python author/start.py
 
-   It uses Opus 5.5 at max effort, which costs a lot of usage. Check `/usage` first.
+   It uses Opus 5.6 at max effort, which costs a lot of usage. Check `/usage` first.
 
 ## End
 

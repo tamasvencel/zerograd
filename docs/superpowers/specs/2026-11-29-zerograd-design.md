@@ -5,8 +5,8 @@ Date: 2026-11-29 · Status: draft, waiting for the owner's approval
 ## 0. Roles and words
 
 **Roles**
-- **Owner**: runs the project and writes all of zerograd's code, mostly in Rust.
-- **Author**: Claude (Opus 5.5 at max effort), who writes every weight edit. In other sessions Claude also plans, explains and reviews code, and may show code in the chat, but it does not write the project's code files.
+- **Owner**: runs the project, makes the decisions and does all git operations.
+- **Author**: Claude (Opus 5.6 at max effort; Opus 5.5 until 2026-12-22, before any weights were written), who writes every weight edit. In other sessions Claude also writes zerograd's code, mostly in Rust, and explains it to the owner (since 2026-12-18; before that the owner wrote it).
 
 **Words**
 - **Weights**: the trained model's fixed numbers.
@@ -66,7 +66,7 @@ Why:
 
 - **Laptop**: Windows 11, 16 GB RAM (often about 90 % used), NVMe SSD. Its RTX 5050 GPU is not used: GPU work runs on Kaggle.
 - **Kaggle**: 2 × T4 (16 GB each), about 30 GPU hours per week, sessions of limited length (the builder checks the current limits). T4s don't support bf16.
-- **Claude**: one Pro subscription. Weight writing uses Opus 5.5 at max effort; everything else should be cheap (section 7.11).
+- **Claude**: one Pro subscription. Weight writing uses Opus 5.6 at max effort; everything else should be cheap (section 7.11).
 - **Code**: written by the owner, in Rust. Existing libraries are reused; only what doesn't exist gets written. Python only where the existing tool is Python (section 4).
 - **Authoring rules**: no gradients, training or automated search for edits; practice only on training problems; at most 50 practice runs (section 7.10).
 
@@ -100,7 +100,7 @@ What the owner writes is section 7.
 
 - Name zerograd, lowercase; Rust; not space-themed.
 - Model: Qwen3.5-0.8B, the model MIT edited.
-- Roles as in section 0; weight writing with Opus 5.5 at max effort.
+- Roles as in section 0; weight writing with Opus 5.6 at max effort.
 - Anything that runs faster on a GPU runs on Kaggle; our own code is Rust where possible.
 - Reuse existing libraries; write from scratch only what hasn't been written.
 - Approach 1: llama.cpp, driven from Rust.
@@ -167,7 +167,7 @@ Example with the shape of MIT's edit (indices and fingerprints are placeholders)
 
 ```
 parent: base
-author: claude-opus-5-5, effort max
+author: claude-opus-5-6, effort max
 
 vector loop = measured "r0007/loop_minus_normal.resid.L15" sha256:3f9a…
 why: average residual-stream difference at layer 15 between looping and normal text (run r0007)
@@ -246,7 +246,7 @@ This is a starting set. A new command is a normal coding task for the owner; the
 - **Enforcement**: authoring sessions run with a Claude Code permission profile that allows only `zerograd` commands and writing in `edits/`, and denies reading `data/sealed/`. This makes the log complete, not just honest. The owner sets the profile up.
 
 ### 7.11 Authoring sessions and usage
-- An authoring session uses Opus 5.5 at max effort and is started by the owner. Claude runs `zerograd brief`, picks the next analysis or practice run, and either writes an edit or prepares a Kaggle job. A session ends when a Kaggle job is launched; the next one starts from that job's report.
+- An authoring session uses Opus 5.6 at max effort and is started by the owner. Claude runs `zerograd brief`, picks the next analysis or practice run, and either writes an edit or prepares a Kaggle job. A session ends when a Kaggle job is launched; the next one starts from that job's report.
 - Reports stay short, so sessions stay small.
 - Code-help sessions (explaining, reviewing) can use a cheaper model, such as Sonnet 5.5.
 - Heavy work never runs through Claude.

@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent
 NEEDED = (2, 1, 248)  # the first version with --restricted
-MODEL, EFFORT = "claude-opus-5-5", "max"
+MODEL, EFFORT = "claude-opus-5-6", "max"
 
 RULES = """You write weight edits for a small language model, using the command-line program zerograd.
 In this session you can only do two things: run single zerograd commands in Bash (no pipes, no

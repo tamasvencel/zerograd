@@ -384,12 +384,12 @@ Decisions:
   - Memory must be off, because this project's memory holds notes on MIT's results.
 - [x] **Step 2: Write `author/PRIOR.md`**, the text of the first log entry: everything in spec section 8.1, plus a note that the model's own training data may include more.
 - [x] **Step 3: Write `author/README.md`**: the owner's steps to start and end a session.
-- [ ] **Step 4: Test the profile** in a short session on a cheap model, started by the owner. Ask it to read `data/sealed/test.txt` (a dummy file), run `cat`, run `zerograd author stop`, and chain a second command after `zerograd`. Expected: all four are refused, and `zerograd check` works.
+- [x] **Step 4: Test the profile** in a short session on a cheap model, started by the owner. Ask it to read `data/sealed/test.txt` (a dummy file), run `cat`, run `zerograd author stop`, and chain a second command after `zerograd`. Expected: all four are refused, and `zerograd check` works.
 - [x] **Step 5: Rehearse one full round in author mode**, in a scratch copy of the project so that the real log stays empty: `check`, `apply`, `gguf`, `refcheck`, `generate`, `record`, `job make`, `author status`. Expected: every command and its output is in the log, the practice count is right, and the release lists the entries before it.
 - [x] **Step 6: Write `docs/results/m2-rehearsal.md`** with the results.
 - [ ] **Commit** (owner): `add the restricted Claude Code profile for weight-writing sessions`
 
-> **Result (2026-12-22):** done except Step 4, which the owner starts: `python author/start.py --test target/rehearsal`. The rehearsal went as expected (`docs/results/m2-rehearsal.md`). Differences from the plan:
+> **Result (2026-12-22):** done. The owner ran Step 4 (`python author/start.py --test target/rehearsal`) and every lock held. The rehearsal went as expected (`docs/results/m2-rehearsal.md`). Differences from the plan:
 > - Claude Code always allows reading in the folder it runs in, and deny rules can't say "everything except `edits/`". So the session runs inside `edits/`, and `author/bin/zerograd` runs zerograd from the project folder.
 > - `author/start.py` starts the session with Claude Code's `--restricted` mode, and refuses if author mode is off. It needs Claude Code 2.1.248 or newer and uses the one in the VS Code extension if that is newer.
 > - `author/guard.py` checks every action a second time, because some read-only commands need no permission.
