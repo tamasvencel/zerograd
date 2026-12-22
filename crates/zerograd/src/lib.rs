@@ -19,3 +19,4 @@ pub mod refcheck;
 pub mod release;
 pub mod run;
 pub mod server;
+pub mod stats;

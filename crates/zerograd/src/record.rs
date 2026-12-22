@@ -1,6 +1,7 @@
 //! Recording the model's internal values: per label, the sum and the sum of
-//! squares of every recorded value (from which the mean and spread follow), and
-//! a small sample of whole residual rows.
+//! squares of every recorded value (from which the mean and spread follow), the
+//! sum over half of the texts (to check that a result isn't a coincidence), and
+//! a small sample of whole residual rows. `Recording` reads it all back.
 //!
 //! Texts come from a file with one JSON object per line:
 //! `{"id": "a", "text": "..." or "ids": [..], "label": "finished",
@@ -12,12 +13,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context as _};
 use safetensors::tensor::TensorView;
-use safetensors::Dtype;
+use safetensors::{Dtype, SafeTensors};
 use serde::Deserialize;
 
 use crate::context::Context;
 use crate::engine::Point;
 use crate::fingerprint::Fingerprint;
+use crate::run::RunRecord;
+use crate::stats::SplitMix;
 
 /// Running totals for one label, point and layer.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -154,9 +157,17 @@ pub fn parse_layers(s: &str) -> anyhow::Result<Vec<u32>> {
 pub struct Recorder {
     points: BTreeSet<(Point, u32)>,
     k: usize,
-    rng: u64,
+    rng: SplitMix,
     sums: BTreeMap<(String, Point, u32), Sums>,
     counts: BTreeMap<String, u64>,
+    /// Texts in which each label occurs.
+    texts: BTreeMap<String, u64>,
+    /// The first half: the 1st, 3rd, 5th... text in which a label occurs. Counted
+    /// per label, so labels that take turns in the file still get two halves.
+    half_sums: BTreeMap<(String, Point, u32), Vec<f64>>,
+    half_counts: BTreeMap<String, u64>,
+    /// The labels for which the current text is in the first half.
+    first_half: BTreeSet<String>,
     /// Residual rows of sampled positions, `slot * 1024` onwards.
     samples: BTreeMap<(String, u32), Vec<f32>>,
     /// (text number, position) per slot.
@@ -172,9 +183,13 @@ impl Recorder {
         Recorder {
             points: points.into_iter().collect(),
             k: sample_per_label,
-            rng: seed,
+            rng: SplitMix::new(seed),
             sums: BTreeMap::new(),
             counts: BTreeMap::new(),
+            texts: BTreeMap::new(),
+            half_sums: BTreeMap::new(),
+            half_counts: BTreeMap::new(),
+            first_half: BTreeSet::new(),
             samples: BTreeMap::new(),
             sample_pos: BTreeMap::new(),
             text: -1,
@@ -183,31 +198,32 @@ impl Recorder {
         }
     }
 
-    /// splitmix64: small, and the same on every machine.
-    fn below(&mut self, n: u64) -> u64 {
-        self.rng = self.rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.rng;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^= z >> 31;
-        ((z as u128 * n as u128) >> 64) as u64
-    }
-
     /// Starts the next text, with one label per position. Which positions are
     /// sampled is decided here, so every layer samples the same ones.
     pub fn begin(&mut self, labels: Vec<String>) {
         self.text += 1;
+        self.first_half.clear();
+        for label in labels.iter().collect::<BTreeSet<_>>() {
+            let texts = self.texts.entry(label.clone()).or_default();
+            *texts += 1;
+            if *texts % 2 == 1 {
+                self.first_half.insert(label.clone());
+            }
+        }
         self.slots = Vec::with_capacity(labels.len());
         for (pos, label) in labels.iter().enumerate() {
             let seen = self.counts.entry(label.clone()).or_default();
             *seen += 1;
             let seen = *seen;
+            if self.first_half.contains(label) {
+                *self.half_counts.entry(label.clone()).or_default() += 1;
+            }
             let len = self.sample_pos.get(label).map_or(0, Vec::len);
             // Reservoir sampling: each position so far is kept with the same chance.
             let slot = if len < self.k {
                 Some(len)
             } else if self.k > 0 {
-                Some(self.below(seen) as usize).filter(|&j| j < self.k)
+                Some(self.rng.below(seen) as usize).filter(|&j| j < self.k)
             } else {
                 None
             };
@@ -235,6 +251,10 @@ impl Recorder {
             let pos = first + i;
             let label = &self.labels[pos];
             self.sums.entry((label.clone(), point, layer)).or_default().add(row);
+            if self.first_half.contains(label) {
+                let half = self.half_sums.entry((label.clone(), point, layer)).or_insert_with(|| vec![0.0; w]);
+                half.iter_mut().zip(row).for_each(|(s, &x)| *s += x as f64);
+            }
             if let (Point::Residual, Some(s)) = (point, self.slots[pos]) {
                 let buf = self.samples.entry((label.clone(), layer)).or_default();
                 if buf.len() < (s + 1) * w {
@@ -267,7 +287,9 @@ impl Recorder {
 
     /// Writes everything as safetensors:
     /// - `<label>/<point>/<layer>/sum` and `.../sum_sq`: F64, `[width]`
-    /// - `<label>/count`: U64, `[1]`
+    /// - `<label>/<point>/<layer>/half_sum`: F64, `[width]`, the first half's sum
+    /// - `<label>/count`, `<label>/half_count`: U64, `[1]`, positions
+    /// - `<label>/texts`: U64, `[1]`, texts in which the label occurs
     /// - `<label>/sample/<layer>`: F32, `[k, 1024]`, residual rows
     /// - `<label>/sample_pos`: I64, `[k, 2]`, text number and position (both from 0)
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
@@ -278,8 +300,14 @@ impl Recorder {
             data.push((format!("{base}/sum"), Dtype::F64, vec![s.sum.len()], bytes(&mut s.sum.iter().map(|x| x.to_le_bytes()))));
             data.push((format!("{base}/sum_sq"), Dtype::F64, vec![s.sum.len()], bytes(&mut s.sum_sq.iter().map(|x| x.to_le_bytes()))));
         }
-        for (label, count) in &self.counts {
-            data.push((format!("{label}/count"), Dtype::U64, vec![1], count.to_le_bytes().to_vec()));
+        for ((label, point, layer), sum) in &self.half_sums {
+            let name = format!("{label}/{}/{layer}/half_sum", point.name());
+            data.push((name, Dtype::F64, vec![sum.len()], bytes(&mut sum.iter().map(|x| x.to_le_bytes()))));
+        }
+        for (name, counts) in [("count", &self.counts), ("half_count", &self.half_counts), ("texts", &self.texts)] {
+            for (label, n) in counts {
+                data.push((format!("{label}/{name}"), Dtype::U64, vec![1], n.to_le_bytes().to_vec()));
+            }
         }
         for ((label, layer), rows) in &self.samples {
             let raw = rows.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -299,6 +327,111 @@ impl Recorder {
         safetensors::serialize_to_file(views, None, &partial)?;
         std::fs::rename(&partial, path)?;
         Ok(())
+    }
+}
+
+/// What a finished recording says about one label at one place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stats {
+    /// Positions.
+    pub count: u64,
+    pub mean: Vec<f64>,
+    pub var: Vec<f64>,
+    /// The means of the two halves of the texts. None if there was only one
+    /// text, or if the recording is from before halves were stored.
+    pub halves: Option<[Vec<f64>; 2]>,
+}
+
+/// A finished recording, read back from its run folder.
+pub struct Recording {
+    run: RunRecord,
+    bytes: Vec<u8>,
+}
+
+impl Recording {
+    /// Opens run `run`, and refuses it if it isn't a finished recording or if
+    /// its file was changed.
+    pub fn open(ctx: &Context, run: &str) -> anyhow::Result<Recording> {
+        const FILE: &str = "record.safetensors";
+        let (record, dir) = crate::run::load(ctx, run)?;
+        ensure!(record.kind == "record", "{run} is a {} run, not a recording", record.kind);
+        ensure!(record.finished.is_some(), "{run} is not finished");
+        let expected = record.outputs.get(FILE).with_context(|| format!("{run} has no {FILE}"))?;
+        let bytes = std::fs::read(dir.join(FILE)).with_context(|| format!("{run}: reading {FILE}"))?;
+        ensure!(Fingerprint::of_bytes(&bytes) == *expected, "{run}: {FILE} was changed");
+        SafeTensors::deserialize(&bytes).with_context(|| format!("{run}: {FILE}"))?;
+        Ok(Recording { run: record, bytes })
+    }
+
+    pub fn run(&self) -> &RunRecord {
+        &self.run
+    }
+
+    fn file(&self) -> SafeTensors<'_> {
+        SafeTensors::deserialize(&self.bytes).expect("checked in open")
+    }
+
+    /// The numbers of a tensor of 8-byte values, or None if it isn't there.
+    fn read<T>(&self, name: &str, from: fn([u8; 8]) -> T) -> Option<Vec<T>> {
+        let file = self.file();
+        let data = file.tensor(name).ok()?.data();
+        Some(data.chunks_exact(8).map(|b| from(b.try_into().unwrap())).collect())
+    }
+
+    fn number(&self, name: &str) -> Option<u64> {
+        self.read(name, u64::from_le_bytes)?.first().copied()
+    }
+
+    pub fn labels(&self) -> Vec<String> {
+        let file = self.file();
+        let labels: BTreeSet<_> = file.names().into_iter().filter_map(|n| n.strip_suffix("/count")).collect();
+        labels.into_iter().map(String::from).collect()
+    }
+
+    /// The layers recorded at `point`.
+    pub fn layers(&self, point: Point) -> Vec<u32> {
+        let file = self.file();
+        let layers: BTreeSet<u32> = file
+            .names()
+            .into_iter()
+            .filter_map(|n| match n.split('/').collect::<Vec<_>>()[..] {
+                [_, p, layer, "sum"] if p == point.name() => layer.parse().ok(),
+                _ => None,
+            })
+            .collect();
+        layers.into_iter().collect()
+    }
+
+    /// Positions with this label.
+    pub fn count(&self, label: &str) -> anyhow::Result<u64> {
+        self.number(&format!("{label}/count"))
+            .with_context(|| format!("{} has no label {label:?}, only {}", self.run.id, self.labels().join(", ")))
+    }
+
+    /// Texts in which the label occurs. None for recordings from before this was stored.
+    pub fn texts(&self, label: &str) -> Option<u64> {
+        self.number(&format!("{label}/texts"))
+    }
+
+    pub fn stats(&self, label: &str, point: Point, layer: u32) -> anyhow::Result<Stats> {
+        let count = self.count(label)?;
+        let base = format!("{label}/{}/{layer}", point.name());
+        let get = |name: &str| self.read(&format!("{base}/{name}"), f64::from_le_bytes);
+        let (Some(sum), Some(sum_sq)) = (get("sum"), get("sum_sq")) else {
+            bail!("{} has no {} at layer {layer}, only at layers {:?}", self.run.id, point.name(), self.layers(point));
+        };
+        let n = count as f64;
+        let mean: Vec<f64> = sum.iter().map(|s| s / n).collect();
+        // Rounding can push a zero variance slightly below zero.
+        let var = sum_sq.iter().zip(&mean).map(|(q, m)| (q / n - m * m).max(0.0)).collect();
+        let halves = match (get("half_sum"), self.number(&format!("{label}/half_count"))) {
+            (Some(half), Some(k)) if 0 < k && k < count => {
+                let rest = sum.iter().zip(&half).map(|(s, h)| (s - h) / (count - k) as f64).collect();
+                Some([half.iter().map(|h| h / k as f64).collect(), rest])
+            }
+            _ => None,
+        };
+        Ok(Stats { count, mean, var, halves })
     }
 }
 
@@ -388,7 +521,8 @@ mod with_engine {
         Ok(())
     }
 
-    pub struct Recording {
+    /// What `record` reports when it is done.
+    pub struct Recorded {
         pub run: RunRecord,
         pub texts: usize,
         pub tokens: usize,
@@ -402,7 +536,7 @@ mod with_engine {
         id: &str,
         o: &Options,
         reserve: &mut dyn FnMut(usize) -> anyhow::Result<()>,
-    ) -> anyhow::Result<Recording> {
+    ) -> anyhow::Result<Recorded> {
         let plan = plan(ctx, id, o)?;
         let files = BTreeMap::from([("texts".to_string(), Fingerprint::of_bytes(plan.content.as_bytes()))]);
         let made = match &o.run {
@@ -424,7 +558,7 @@ mod with_engine {
         let mut rec = Recorder::new(o.points.clone(), o.sample, o.seed);
         read_all(&engine, &texts, &mut rec)?;
         rec.save(&dir.join("record.safetensors"))?;
-        Ok(Recording {
+        Ok(Recorded {
             run: crate::run::finish(&dir, run)?,
             texts: texts.len(),
             tokens: texts.iter().map(|t| t.ids.len()).sum(),

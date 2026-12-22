@@ -1,7 +1,10 @@
 //! The recorder, without a model: rows are made up by hand.
 
+mod common;
+
+use common::{tiny, Tiny};
 use zerograd::engine::Point;
-use zerograd::record::{parse_layers, parse_texts, Recorder, Sums};
+use zerograd::record::{parse_layers, parse_texts, Recorder, Recording, Sums};
 
 /// Residual rows whose every number is `value(position)`.
 fn rows(positions: std::ops::Range<usize>, value: impl Fn(usize) -> f32) -> Vec<f32> {
@@ -128,10 +131,119 @@ fn saved_file_has_the_promised_names() {
     let mut names: Vec<_> = st.names().into_iter().map(String::from).collect();
     names.sort();
     let expected = [
-        "a/count", "a/neurons/3/sum", "a/neurons/3/sum_sq", "a/residual/3/sum", "a/residual/3/sum_sq", "a/sample/3",
-        "a/sample_pos",
+        "a/count", "a/half_count", "a/neurons/3/half_sum", "a/neurons/3/sum", "a/neurons/3/sum_sq",
+        "a/residual/3/half_sum", "a/residual/3/sum", "a/residual/3/sum_sq", "a/sample/3", "a/sample_pos", "a/texts",
     ];
     assert_eq!(names, expected);
     assert_eq!(st.tensor("a/sample/3").unwrap().shape(), [2, 1024]);
     assert_eq!(st.tensor("a/neurons/3/sum").unwrap().shape(), [3584]);
+}
+
+/// Records one text per entry at residual layer 0. Each position has a label and
+/// a value, which fills its whole row.
+fn recorded(texts: &[&[(&str, f32)]]) -> Recorder {
+    let mut rec = Recorder::new(vec![(Point::Residual, 0)], 0, 1);
+    for text in texts {
+        rec.begin(text.iter().map(|(l, _)| l.to_string()).collect());
+        rec.rows(Point::Residual, 0, 0, &rows(0..text.len(), |p| text[p].1)).unwrap();
+    }
+    rec
+}
+
+/// Saves `save`'s output as a run, finished or not, and returns its id.
+fn saved_run(t: &Tiny, kind: &str, finished: bool, save: impl Fn(&std::path::Path)) -> String {
+    let (record, dir) = zerograd::run::create(
+        &t.ctx,
+        kind,
+        &t.ctx.base.id,
+        zerograd::gguf::Format::F32,
+        serde_json::json!({}),
+        Default::default(),
+    )
+    .unwrap();
+    save(&dir.join("record.safetensors"));
+    let id = record.id.clone();
+    if finished {
+        zerograd::run::finish(&dir, record).unwrap();
+    }
+    id
+}
+
+#[test]
+fn halves_are_split_within_each_label() {
+    let t = tiny();
+    let rec = recorded(&[&[("a", 1.0)], &[("b", 10.0)], &[("a", 3.0)], &[("b", 30.0)]]);
+    let run = saved_run(&t, "record", true, |p| rec.save(p).unwrap());
+    let r = Recording::open(&t.ctx, &run).unwrap();
+    for (label, first, second) in [("a", 1.0, 3.0), ("b", 10.0, 30.0)] {
+        let halves = r.stats(label, Point::Residual, 0).unwrap().halves.unwrap();
+        assert_eq!((halves[0][0], halves[1][1023]), (first, second), "{label}");
+        assert_eq!(r.texts(label), Some(2));
+    }
+}
+
+#[test]
+fn a_label_from_spans_counts_its_own_texts() {
+    let t = tiny();
+    let rec = recorded(&[&[("a", 0.0), ("x", 1.0), ("x", 3.0)], &[("x", 5.0), ("a", 0.0)], &[("a", 0.0)]]);
+    let run = saved_run(&t, "record", true, |p| rec.save(p).unwrap());
+    let r = Recording::open(&t.ctx, &run).unwrap();
+    assert_eq!((r.texts("x"), r.count("x").unwrap()), (Some(2), 3));
+    assert_eq!((r.texts("a"), r.count("a").unwrap()), (Some(3), 3));
+    let halves = r.stats("x", Point::Residual, 0).unwrap().halves.unwrap();
+    assert_eq!((halves[0][0], halves[1][0]), (2.0, 5.0));
+}
+
+#[test]
+fn saved_recording_reads_back() {
+    let t = tiny();
+    let rec = recorded(&[&[("a", 1.0), ("b", 7.0), ("a", 3.0)]]);
+    let run = saved_run(&t, "record", true, |p| rec.save(p).unwrap());
+    let r = Recording::open(&t.ctx, &run).unwrap();
+    assert_eq!(r.run().id, run);
+    assert_eq!(r.labels(), ["a", "b"]);
+    assert_eq!(r.layers(Point::Residual), [0]);
+    assert!(r.layers(Point::Neurons).is_empty());
+    let s = r.stats("a", Point::Residual, 0).unwrap();
+    assert_eq!((s.count, s.mean.len(), s.mean[5], s.var[5]), (2, 1024, 2.0, 1.0));
+    assert!(s.halves.is_none()); // only one text
+    let e = format!("{:#}", r.stats("c", Point::Residual, 0).unwrap_err());
+    assert!(e.contains("a, b"), "{e}");
+    let e = format!("{:#}", r.stats("a", Point::Residual, 9).unwrap_err());
+    assert!(e.contains("residual") && e.contains("0"), "{e}");
+}
+
+#[test]
+fn old_recording_has_no_halves() {
+    let t = tiny();
+    let rec = recorded(&[&[("a", 1.0)], &[("a", 3.0)]]);
+    let run = saved_run(&t, "record", true, |path| {
+        rec.save(path).unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let st = safetensors::SafeTensors::deserialize(&bytes).unwrap();
+        let old = st.tensors().into_iter().filter(|(n, _)| !n.contains("half") && !n.ends_with("texts"));
+        std::fs::write(path, safetensors::serialize(old.collect::<Vec<_>>(), None).unwrap()).unwrap();
+    });
+    let r = Recording::open(&t.ctx, &run).unwrap();
+    let s = r.stats("a", Point::Residual, 0).unwrap();
+    assert_eq!((r.texts("a"), s.halves, s.mean[0]), (None, None, 2.0));
+}
+
+#[test]
+fn changed_or_unfinished_recording_is_refused() {
+    let t = tiny();
+    let rec = recorded(&[&[("a", 1.0)]]);
+    let error = |run: &str| format!("{:#}", Recording::open(&t.ctx, run).err().unwrap());
+
+    let run = saved_run(&t, "record", false, |p| rec.save(p).unwrap());
+    assert!(error(&run).contains("not finished"));
+    let run = saved_run(&t, "generate", true, |p| rec.save(p).unwrap());
+    assert!(error(&run).contains("generate"));
+
+    let run = saved_run(&t, "record", true, |p| rec.save(p).unwrap());
+    let path = t.ctx.runs_dir().join(&run).join("record.safetensors");
+    let mut bytes = std::fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    assert!(error(&run).contains("record.safetensors"));
 }
