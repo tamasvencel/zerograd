@@ -104,3 +104,32 @@ fn reading_in_chunks_changes_nothing() {
     println!("chunked against whole: cosine {cos:.7}, relative error {rel:.1e}, logits {dlogit:.4}");
     assert!(cos >= 0.99999 && rel <= 2e-3 && dlogit <= 0.02, "{cos} {rel} {dlogit}");
 }
+
+#[test]
+#[ignore = "needs the real model"]
+fn recorded_mean_matches_the_official_code() {
+    use zerograd::record::{read_all, Recorder, Tokenized};
+    let ctx = Context::open(&root()).unwrap();
+    let official = zerograd::refcheck::load_reference(&ctx, "base", &root().join("reference/base")).unwrap();
+    let engine = Engine::load(&ensure(&ctx, "base", Format::F32).unwrap()).unwrap();
+    let texts: Vec<_> = official
+        .iter()
+        .map(|p| Tokenized { ids: p.ids.clone(), labels: vec!["all".to_string(); p.ids.len()] })
+        .collect();
+    let tokens: usize = texts.iter().map(|t| t.ids.len()).sum();
+    let mut rec = Recorder::new([3, 15, 19].map(|l| (Point::Residual, l)).to_vec(), 0, 1);
+    read_all(&engine, &texts, &mut rec).unwrap();
+    for l in [3, 15, 19] {
+        let s = rec.sums("all", Point::Residual, l).unwrap();
+        assert_eq!(s.count as usize, tokens);
+        let ours: Vec<f32> = s.sum.iter().map(|x| (x / tokens as f64) as f32).collect();
+        let mut sum = vec![0.0f64; 1024];
+        for row in official.iter().flat_map(|p| p.layers[&l].chunks_exact(1024)) {
+            sum.iter_mut().zip(row).for_each(|(s, &x)| *s += x as f64);
+        }
+        let theirs: Vec<f32> = sum.iter().map(|x| (x / tokens as f64) as f32).collect();
+        let (cos, rel) = zerograd::refcheck::compare_rows(&ours, &theirs, 1024);
+        println!("layer {l}: mean over {tokens} positions, cosine {cos:.7}, relative error {rel:.1e}");
+        assert!(rel <= 2e-3, "layer {l}: {rel}");
+    }
+}

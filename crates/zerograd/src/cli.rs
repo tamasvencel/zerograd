@@ -72,6 +72,23 @@ enum Command {
         #[arg(long)]
         reference: PathBuf,
     },
+    /// Read texts through the model and record averages of its internal values per label.
+    Record {
+        /// A release, or `base`.
+        id: String,
+        /// One JSON object per line: id, text or ids, label, and optional spans.
+        #[arg(long)]
+        texts: PathBuf,
+        #[arg(long, default_value = "0-23")]
+        layers: String,
+        #[arg(long, default_value = "residual,mlp_out,neurons")]
+        points: String,
+        /// Residual rows to keep per label.
+        #[arg(long, default_value_t = 256)]
+        sample: usize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+    },
     /// Work with runs.
     Run {
         #[command(subcommand)]
@@ -137,6 +154,7 @@ impl Command {
             Command::Build { out: Some(out), .. } => vec![out],
             Command::Import { folder, .. } => vec![folder],
             Command::Refcheck { reference, .. } => vec![reference],
+            Command::Record { texts, .. } => vec![texts],
             Command::Base { action: BaseAction::Init { dir } } => vec![dir],
             Command::Author { action: AuthorAction::Start { knows: Some(file) } } => vec![file],
             _ => Vec::new(),
@@ -301,6 +319,32 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
             writeln!(out, "largest logit difference: {:.4}", checks.iter().map(|c| c.max_dlogit).fold(0.0, f64::max))?;
             writeln!(out, "lowest cosine:            {:.6}", layers().map(|l| l.1).fold(1.0, f64::min))?;
             writeln!(out, "largest relative error:   {:.1e}", layers().map(|l| l.2).fold(0.0, f64::max))?;
+        }
+        #[cfg(not(feature = "engine"))]
+        Command::Record { .. } => bail!("this zerograd was built without the engine; use build-engine.cmd"),
+        #[cfg(feature = "engine")]
+        Command::Record { id, texts, layers, points, sample, seed } => {
+            let ctx = Context::open(root)?;
+            let layers = crate::record::parse_layers(&layers)?;
+            let mut capture = Vec::new();
+            for name in points.split(',') {
+                let point = crate::engine::Point::from_name(name.trim())?;
+                capture.extend(layers.iter().map(|&l| (point, l)));
+            }
+            let args = [
+                "record", &id, "--texts", &texts.display().to_string(), "--points", &points,
+                "--sample", &sample.to_string(), "--seed", &seed.to_string(),
+            ]
+            .map(String::from);
+            let r = crate::record::record(&ctx, &id, &root.join(&texts), capture, sample, seed, &mut |n| {
+                author::reserve(root, 0, n, &args)
+            })?;
+            writeln!(out, "run:    {}", r.run.id)?;
+            writeln!(out, "texts:  {}", r.texts)?;
+            writeln!(out, "tokens: {}", r.tokens)?;
+            for (label, n) in &r.counts {
+                writeln!(out, "label {label}: {n} positions")?;
+            }
         }
         Command::Run { action: RunAction::Show { id } } => {
             let ctx = Context::open(root)?;

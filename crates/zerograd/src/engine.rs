@@ -29,6 +29,22 @@ impl Point {
         format!("{name}-{layer}")
     }
 
+    /// The name used in files and on the command line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Point::Residual => "residual",
+            Point::MlpOut => "mlp_out",
+            Point::Neurons => "neurons",
+        }
+    }
+
+    pub fn from_name(name: &str) -> anyhow::Result<Point> {
+        [Point::Residual, Point::MlpOut, Point::Neurons]
+            .into_iter()
+            .find(|p| p.name() == name)
+            .ok_or_else(|| anyhow::anyhow!("unknown point {name:?}: use residual, mlp_out or neurons"))
+    }
+
     /// How many numbers it has per token.
     pub fn width(self) -> usize {
         match self {
@@ -96,6 +112,11 @@ mod with_llama {
             );
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as i32);
             Ok(Engine { model, threads })
+        }
+
+        /// The number of different tokens.
+        pub fn vocab_size(&self) -> i32 {
+            self.model.n_vocab()
         }
 
         /// Text to token ids. Special tokens written in the text count as special,

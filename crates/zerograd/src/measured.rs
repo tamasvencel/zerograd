@@ -23,7 +23,7 @@ pub fn measured_path(runs_dir: &Path, reference: &str) -> PathBuf {
 
 /// A run or vector name: letters, digits, `_`, `-` and `.`, not starting with `.`.
 /// This keeps a reference like `"../../x"` from pointing outside `runs/`.
-fn valid_part(s: &str) -> bool {
+pub(crate) fn valid_part(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('.')
         && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))

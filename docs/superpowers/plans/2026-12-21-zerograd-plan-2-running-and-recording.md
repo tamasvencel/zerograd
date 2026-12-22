@@ -236,7 +236,7 @@ Decisions:
 - The sample is uniform over a label's positions (reservoir sampling), from a fixed seed stored in `run.json`. The same positions are sampled at every layer.
 - Recording always uses F32. In author mode it reserves practice runs by the number of texts.
 
-- [ ] **Step 1: Write the failing tests.** In `tests/record.rs`, without a model:
+- [x] **Step 1: Write the failing tests.** In `tests/record.rs`, without a model:
 
 | Test | Asserts |
 |---|---|
@@ -253,10 +253,12 @@ In `tests/engine_real.rs`:
 | `chunked_reading_matches_one_pass` | reference prompt 15 (291 tokens): layer 15's residual captured alone, and with all layers and points (124-token chunks): 291 rows each, relative error at most 2e-3 |
 | `recorded_mean_matches_the_official_code` | the 20 reference prompts recorded as ids: the mean residual of layers 3, 15 and 19 is within 2e-3 of the mean in `reference/base` |
 
-- [ ] **Step 2:** Run `cargo test --test record`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test`, then the two real-model tests. Expected: all pass. Note the speed and peak RAM of a full capture under this task.
+- [x] **Step 2:** Run `cargo test --test record`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test`, then the two real-model tests. Expected: all pass. Note the speed and peak RAM of a full capture under this task.
 - [ ] **Commit** (owner): `record averages of the model's internal values per label`
+
+> **Result (2026-12-22):** done. 94 ordinary tests (7 new) and 5 real-model tests pass. The mean residual over the 20 reference prompts (705 positions) is within 4.1e-5 of the official code at layers 3, 15 and 19. A full capture (24 layers, all three points) on the laptop runs at about 11 tokens per second (2,241 tokens in 196 s, loading included) with 3.3 GB peak RAM, so large recordings belong on Kaggle. `chunked_reading_matches_one_pass` already existed from Task 3 as `reading_in_chunks_changes_nothing`, with a made-up text of 250 to 512 tokens instead of prompt 15; it finds no difference at all. Also refused: two texts with the same id, unknown fields, and token ids outside the vocabulary.
 
 ---
 

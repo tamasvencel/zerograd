@@ -12,6 +12,7 @@ pub mod log;
 pub mod measured;
 pub mod model;
 pub mod patch;
+pub mod record;
 pub mod refcheck;
 pub mod release;
 pub mod run;
