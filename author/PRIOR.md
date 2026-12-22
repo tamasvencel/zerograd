@@ -1,0 +1,29 @@
+# What the author knew before writing any weights
+
+This text is the first entry of the exposure log. The author is Claude (Opus 5.5).
+
+## From MIT's post "Sparks of WSP" (read 2026-11-28)
+
+- Author: GPT-6 Astra, with a Python kernel over the weights (no GPU), practice problems (7,469 from GSM8K and 7,275 from MATH, not test sets), and 10, 25 or 50 forward passes (a pass is up to 512 answers or 1,024 texts read). No training and no gradient information.
+- Edit: one direction "written by the MLPs of layers 15 and 19", removed from 64 output columns in each layer (131,072 weights). How the direction was found, why those layers, why 64 columns, any strength factor, and whether layers count from 0: not stated.
+- Test: thinking on, up to 32,768 new tokens, temperature 0.6, top-p 0.95, top-k 20, presence penalty 1.5; 4 samples per MATH-500 problem, 2 for GSM8K and IFEval. Chat template and scorers: not stated.
+- Results:
+
+| | MATH-500 | GSM8K | IFEval | Hit the token limit (MATH-500) |
+|---|---|---|---|---|
+| Original model | 7.9 % | 13.8 % | 21.0 % | 93.0 % |
+| After 10 passes | 12.3 % | 25.7 % | 49.0 % | 87.2 % |
+| After 25 passes | 14.1 % | 25.1 % | 39.9 % | 86.4 % |
+| After 50 passes | 48.1 % | 67.1 % | 62.3 % | 33.1 % |
+
+- Self-reported. The post says a Hugging Face team rebuilt the edited model and re-ran its evaluation.
+
+## About this project
+
+- The model is Qwen3.5-0.8B: 24 layers, 1,024 numbers per token between layers, 3,584 neurons per MLP.
+- The goal of phase 1 is the same as MIT's: fewer answers that loop until the token limit, by changing weights by hand, without training or gradients.
+- The author has not seen MIT's edited weights or their logs, and must not look at them before our own edit is frozen.
+
+## From the author's own training
+
+The author's training data may contain more about Qwen models, about why language models repeat themselves, or about MIT's work itself. That can't be listed or ruled out.

@@ -1,0 +1,4 @@
+#!/bin/sh
+# What `zerograd` means in an authoring session. The session runs inside edits/,
+# but zerograd needs the project folder, so paths are written from there: edits/x.zg
+cd "$ZEROGRAD_ROOT" && exec "$ZEROGRAD_EXE" "$@"

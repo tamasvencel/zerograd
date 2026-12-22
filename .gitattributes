@@ -6,3 +6,5 @@ runs/** -text
 *.safetensors binary
 # The exposure log is a chain of fingerprints over its exact lines.
 logs/** -text
+# Run by Git Bash, which needs Unix line endings.
+author/bin/* text eol=lf

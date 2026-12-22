@@ -1,0 +1,33 @@
+# Rehearsal of an authoring round (2026-12-22)
+
+Done in a copy of the project (`target/rehearsal/`, not in git), so the real log is still empty.
+
+## One full round in author mode
+
+The edit was `edits/s4-roundtrip.zg` (1,025 weights), written for testing, not an attempt to improve the model.
+
+| Command | Result | Practice runs |
+|---|---|---|
+| `author start --knows author/PRIOR.md` | the text became log entry 1 | 0 |
+| `check`, `apply` | release `16fe4690ef1b`, the same id as before | 0 |
+| `gguf` | converted | 0 |
+| `refcheck` | matches the official code: largest logit difference 0.0040 | 0 |
+| `generate` (2 questions, 150 tokens) | 2 answers, both at the limit | 1 |
+| `record` (1 text) | recorded | 1 |
+| `job make` | job prepared, not sent | 1 |
+| `check` on a file in `data/sealed/` | refused | 0 |
+| `job push`, `author stop` | refused: they belong to the owner | 0 |
+
+- All of these commands are in the log with their output, and the chain of fingerprints is intact.
+- The practice count is 3 of 50, as expected.
+- The release lists log entries 1 to 3: everything the author had seen before it.
+
+## The session's locks
+
+- `guard.py`, tested on its own: 5 plain zerograd commands pass. 18 others are blocked, among them `cat`, `git show`, chained commands, pipes, redirects and `$(...)`. So are files outside `edits/`, every other tool, and input the guard can't read.
+- With a real Claude session (`python author/start.py --test target/rehearsal`): **not done yet**; the owner starts it.
+
+## What the locks don't cover
+
+- They are rules inside Claude Code, not a separate computer or user account. Windows has no sandbox for it.
+- The author's training data may hold things that no log can show (see `author/PRIOR.md`).

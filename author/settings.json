@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "disableBypassPermissionsMode": "disable",
+    "allow": ["Bash(zerograd *)", "Edit(./**)"],
+    "deny": ["PowerShell", "WebFetch", "WebSearch", "Agent", "NotebookEdit", "Bash(git *)"]
+  },
+  "autoMemoryEnabled": false,
+  "hooks": {
+    "PreToolUse": [
+      { "hooks": [{ "type": "command", "command": "\"$ZEROGRAD_GUARD_PYTHON\" -I \"$ZEROGRAD_GUARD\"", "timeout": 20 }] }
+    ]
+  }
+}
