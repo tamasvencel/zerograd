@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use anyhow::bail;
+use anyhow::{bail, ensure, Context as _};
 use clap::{Args, Parser, Subcommand};
 
 use crate::author;
@@ -111,6 +111,59 @@ enum Command {
         /// The model that columns and rows are taken from: a release, or `base`.
         #[arg(long, default_value = "base")]
         model: String,
+    },
+    /// Show a tensor's shape and what its values look like, or some of the values.
+    Inspect {
+        tensor: String,
+        /// Print the values of these rows: a:b (b not included) or one number. At most 40.
+        #[arg(long)]
+        rows: Option<String>,
+        /// ...and of these columns. At most 64 values in total.
+        #[arg(long)]
+        cols: Option<String>,
+        /// A release, or `base`.
+        #[arg(long, default_value = "base")]
+        model: String,
+    },
+    /// The columns of a weight matrix that point most along a vector, or against it.
+    ///
+    /// In down_proj, column j is what neuron j writes. In up_proj and gate_proj,
+    /// row j is what neuron j reads, so use --rows there.
+    Align {
+        /// <run>/<name>, <tensor>/col/<number> or <tensor>/row/<number>.
+        vector: String,
+        tensor: String,
+        /// Compare with the rows instead of the columns.
+        #[arg(long)]
+        rows: bool,
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..=40))]
+        top: u16,
+        /// A release, or `base`.
+        #[arg(long, default_value = "base")]
+        model: String,
+    },
+    /// Which layers and neurons write along a vector, under label A and under label B.
+    ///
+    /// With several layers: per layer, A minus B along the vector. residual is
+    /// everything written so far, mixer what the layer's attention or DeltaNet
+    /// block adds, mlp what its MLP adds.
+    ///
+    /// With one layer: per neuron, its average activation times how far its
+    /// down_proj column goes along the vector. The weights are those of the
+    /// model that was recorded.
+    Contrib {
+        /// A finished recording.
+        run: String,
+        /// <run>/<name>, <tensor>/col/<number> or <tensor>/row/<number>.
+        vector: String,
+        a: String,
+        b: String,
+        /// One layer, or several such as 0-23 or 3,15.
+        #[arg(long)]
+        layer: String,
+        /// How many neurons to list by number. The table shows at most 20.
+        #[arg(long, default_value_t = 64, value_parser = clap::value_parser!(u16).range(1..=256))]
+        top: u16,
     },
     /// Run on Kaggle's GPUs.
     Job {
@@ -372,6 +425,24 @@ fn edit_errors(edit: &Path, errors: &[EditError]) -> anyhow::Error {
     anyhow::Error::msg(text)
 }
 
+/// The weights of a release, or of `base`.
+fn open_model(ctx: &Context, id: &str) -> anyhow::Result<crate::model::ModelBytes> {
+    crate::release::open_parent(ctx, &crate::release::full_id(ctx, id)?)
+}
+
+fn find_tensor<'a>(ctx: &'a Context, name: &str) -> anyhow::Result<&'a crate::model::TensorEntry> {
+    ctx.inventory.resolve(name).with_context(|| format!("unknown tensor `{name}` (see `zerograd inventory`)"))
+}
+
+/// Two lines saying how much text is behind labels A and B.
+fn print_labels(r: &crate::record::Recording, a: &str, b: &str, out: &mut Vec<u8>) -> anyhow::Result<()> {
+    for (name, label) in [("A", a), ("B", b)] {
+        let texts = r.texts(label).map_or("-".into(), |n| n.to_string());
+        writeln!(out, "{name}: {label}, {} positions, {texts} texts", r.count(label)?)?;
+    }
+    Ok(())
+}
+
 /// `args` is the command line as typed, for the log.
 fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) -> anyhow::Result<()> {
     match command {
@@ -503,10 +574,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             let layers = crate::record::parse_layers(&layer)?;
             let diffs =
                 layers.iter().map(|&l| mean_diff::mean_diff(&r, &a, &b, at, l)).collect::<anyhow::Result<Vec<_>>>()?;
-            for (name, label) in [("A", &a), ("B", &b)] {
-                let texts = r.texts(label).map_or("-".into(), |n| n.to_string());
-                writeln!(out, "{name}: {label}, {} positions, {texts} texts", r.count(label)?)?;
-            }
+            print_labels(&r, &a, &b, out)?;
             let mut table = Table::new(&["layer", "size", "vs spread", "halves"]);
             for (l, d) in layers.iter().zip(&diffs) {
                 let vs_spread = if d.vs_spread.is_finite() { format!("{:.3}", d.vs_spread) } else { "-".into() };
@@ -528,10 +596,101 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             use crate::vector::{cosine, VectorRef};
             let (v1, v2) = (VectorRef::parse(&v1)?, VectorRef::parse(&v2)?);
             let ctx = Context::open(root)?;
-            let model = crate::release::open_parent(&ctx, &crate::release::full_id(&ctx, &model)?)?;
+            let model = open_model(&ctx, &model)?;
             let (v1, v2) = (v1.load(&ctx, &model)?, v2.load(&ctx, &model)?);
             writeln!(out, "cosine: {:.4}", cosine(&v1, &v2)?)?;
             writeln!(out, "chance: about {:.4} either way, for {} numbers", 1.0 / (v1.len() as f64).sqrt(), v1.len())?;
+        }
+        Command::Inspect { tensor, rows, cols, model } => {
+            use crate::analysis::{weights, Table};
+            let ctx = Context::open(root)?;
+            let e = find_tensor(&ctx, &tensor)?;
+            let model = open_model(&ctx, &model)?;
+            writeln!(out, "{} {:?} {:?}", e.display_name(), e.shape, e.dtype)?;
+            writeln!(out, "{}", e.role)?;
+            if rows.is_none() && cols.is_none() {
+                let s = weights::summarise(&model, e);
+                writeln!(out, "smallest {:.4}, largest {:.4}, mean {:.6}, spread {:.6}", s.min, s.max, s.mean, s.spread)?;
+                if let Some([short, middle, long]) = s.columns {
+                    writeln!(out, "column length: shortest {short:.4}, middle {middle:.4}, longest {long:.4}")?;
+                }
+                return Ok(());
+            }
+            // A tensor with one dimension is shown as one column, numbered by --rows.
+            let shape = match e.shape[..] {
+                [n] => [n, 1],
+                [rows, cols] => [rows, cols],
+                _ => bail!("only tensors with one or two dimensions can be printed"),
+            };
+            let mut ranges = [(0, 0); 2];
+            for (i, (given, what)) in [(rows, "rows"), (cols, "columns")].into_iter().enumerate() {
+                let range = given.as_deref().map_or(Ok((0, shape[i])), weights::parse_range)?;
+                ensure!(range.1 <= shape[i], "{what} {}:{} are out of range: there are {}", range.0, range.1, shape[i]);
+                ranges[i] = range;
+            }
+            let [(r0, r1), (c0, c1)] = ranges;
+            ensure!(r1 - r0 <= 40, "{} rows are too many to print: at most 40", r1 - r0);
+            ensure!((r1 - r0) * (c1 - c0) <= 64, "{} values are too many to print: at most 64", (r1 - r0) * (c1 - c0));
+            let headers: Vec<String> =
+                std::iter::once("row".to_string()).chain((c0..c1).map(|c| format!("[{c}]"))).collect();
+            let mut table = Table::new(&headers.iter().map(String::as_str).collect::<Vec<_>>());
+            for r in r0..r1 {
+                let values = (c0..c1).map(|c| model.get_f32(e, (r * shape[1] + c) as u64).to_string());
+                table.row(std::iter::once(r.to_string()).chain(values).collect());
+            }
+            table.print(out)?;
+        }
+        Command::Align { vector, tensor, rows, top, model } => {
+            use crate::analysis::{weights, Table};
+            let vector = crate::vector::VectorRef::parse(&vector)?;
+            let ctx = Context::open(root)?;
+            let e = find_tensor(&ctx, &tensor)?;
+            let model = open_model(&ctx, &model)?;
+            let v = vector.load(&ctx, &model)?;
+            let found = weights::align(&model, e, &v, rows)?;
+            let mut table = Table::new(&[if rows { "row" } else { "column" }, "cosine", "length"]);
+            for (i, cosine, length) in found.iter().take(top.into()) {
+                table.row(vec![i.to_string(), format!("{cosine:.4}"), format!("{length:.4}")]);
+            }
+            table.print(out)?;
+            writeln!(out, "of {}; by chance, one is about {:.4} either way", found.len(), 1.0 / (v.len() as f64).sqrt())?;
+        }
+        Command::Contrib { run, vector, a, b, layer, top } => {
+            use crate::analysis::{weights, Table};
+            let vector = crate::vector::VectorRef::parse(&vector)?;
+            let ctx = Context::open(root)?;
+            let r = crate::record::Recording::open(&ctx, &run)?;
+            let layers = crate::record::parse_layers(&layer)?;
+            let model = crate::release::open_parent(&ctx, &r.run().release)?;
+            let v = vector.load(&ctx, &model)?;
+            let [layer] = layers[..] else {
+                let shares = weights::overview(&r, &model, &ctx.inventory, &v, &a, &b, &layers)?;
+                print_labels(&r, &a, &b, out)?;
+                writeln!(out, "A - B along the vector:")?;
+                let mut table = Table::new(&["layer", "residual", "mixer", "mlp"]);
+                let show = |x: Option<f64>| x.map_or("-".into(), |x| format!("{x:.3}"));
+                for s in shares {
+                    table.row(vec![s.layer.to_string(), show(s.residual), show(s.mixer), show(s.mlp)]);
+                }
+                table.print(out)?;
+                return Ok(());
+            };
+            let c = weights::contrib(&r, &model, &ctx.inventory, &v, &a, &b, layer)?;
+            print_labels(&r, &a, &b, out)?;
+            let [total_a, total_b] = c.total;
+            let total = total_a - total_b;
+            writeln!(out, "all neurons of layer {layer}: A {total_a:.4}, B {total_b:.4}, A - B {total:.4}")?;
+            let top = &c.neurons[..c.neurons.len().min(top.into())];
+            let mut table = Table::new(&["neuron", "A", "B", "A - B"]);
+            for (j, a, b) in top.iter().take(20) {
+                table.row(vec![j.to_string(), format!("{a:.4}"), format!("{b:.4}"), format!("{:.4}", a - b)]);
+            }
+            table.print(out)?;
+            let sum: f64 = top.iter().map(|(_, a, b)| a - b).sum();
+            let share = if total == 0.0 { String::new() } else { format!(", {:.1} % of the layer's", 100.0 * sum / total) };
+            writeln!(out, "the top {} together: A - B {sum:.4}{share}", top.len())?;
+            let numbers: Vec<String> = top.iter().map(|c| c.0.to_string()).collect();
+            writeln!(out, "their numbers: {}", numbers.join(", "))?;
         }
         Command::Job { action: JobAction::Make { max_minutes, work } } => {
             use crate::job::Work;

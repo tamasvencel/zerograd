@@ -180,7 +180,7 @@ Decisions:
 - **Built-in check:** the sum over all neurons must equal the recorded `mlp_out` mean · v̂ within 0.1 % of `‖mean mlp_out‖`. If `mlp_out` was recorded and this fails, the command is an error.
 - Ties are sorted by index.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -193,9 +193,14 @@ Decisions:
 
   In `tests/engine_real.rs`: `neuron_contributions_add_up`: record two short texts at layers 14 and 15 (all points), then at layer 15 the neuron sum matches `mlp_out` · v̂ within the 0.1 % rule, for v̂ = the difference between the two texts.
 
-- [ ] **Step 2:** Run `cargo test --test analysis`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement. If `Recorder`'s fixed row width of 1,024 gets in the way of the four-number fixture, test the arithmetic through `contributions` and use a wider fixture tensor for `contrib_uses_the_recorded_model`.
-- [ ] **Step 4:** Run `cargo test`, then `build-engine.cmd test`. Expected: all pass.
+- [x] **Step 2:** Run `cargo test --test analysis`. Expected: the new tests fail.
+- [x] **Step 3:** Implement. If `Recorder`'s fixed row width of 1,024 gets in the way of the four-number fixture, test the arithmetic through `contributions` and use a wider fixture tensor for `contrib_uses_the_recorded_model`.
+- [x] **Step 4:** Run `cargo test`, then `build-engine.cmd test`. Expected: all pass.
+> **Result (2026-12-22):** done. 134 ordinary tests (7 new) and 6 real-model tests (1 new) pass. On the real model the neuron sums match the MLP's output within 1.7e-8. `align` over one MLP matrix takes 0.05 s, and over the 254-million-weight embedding 0.8 s. Differences from the plan:
+> - `ModelBytes::for_rows` reads whole tensors row by row; `lens` will use it too.
+> - `inspect` prints at most 40 rows as well as at most 64 values, to stay under 60 lines.
+> - `contrib` over several layers also shows the total in the residual stream.
+
 - [ ] **Commit** (owner): `show which layers and neurons write along a direction`
 
 ---

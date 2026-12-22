@@ -2,13 +2,15 @@
 
 mod common;
 
-use common::{cli, recorded, recorded_at, saved_run, tiny, Tiny};
+use common::{cli, full, project, recorded, recorded_at, saved_run, saved_run_of, tiny, write_edit, Tiny};
 use zerograd::analysis::mean_diff::{mean_diff, MeanDiff};
+use zerograd::analysis::weights::{align, contributions};
 use zerograd::edit::{parse_edit, VectorSource};
 use zerograd::engine::Point;
-use zerograd::measured::{load_measured, save_or_same};
+use zerograd::fingerprint::Fingerprint;
+use zerograd::measured::{load_measured, save_measured, save_or_same};
 use zerograd::model::ModelBytes;
-use zerograd::record::Recording;
+use zerograd::record::{Recorder, Recording};
 use zerograd::vector::{cosine, VectorRef};
 
 type Texts<'a> = &'a [&'a [(&'a str, f32)]];
@@ -153,4 +155,179 @@ fn similar_checks_lengths() {
     assert!(code == 0 && out.contains("1.0000") && out.contains("0.5000"), "{out}"); // chance for 4 numbers
     let (code, out) = cli(&t, &["similar", "layers.0.mlp.down_proj/col/3", "layers.0.mlp.down_proj/row/0"]);
     assert!(code == 1 && out.contains('4') && out.contains('6'), "{out}");
+}
+
+#[test]
+fn align_finds_the_matching_column() {
+    let t = tiny();
+    let model = ModelBytes::open_base(&t.ctx).unwrap();
+    let e = t.ctx.inventory.resolve("layers.0.mlp.down_proj").unwrap();
+    let column = model.column(e, 3);
+    let opposite: Vec<f32> = column.iter().map(|x| -x).collect();
+    for (v, sign) in [(column, 1.0), (opposite, -1.0)] {
+        let found = align(&model, e, &v, false).unwrap();
+        assert_eq!((found.len(), found[0].0), (6, 3));
+        assert!((found[0].1 - sign).abs() < 1e-6, "{found:?}");
+        assert!((found[0].2 - zerograd::vector::norm(&v)).abs() < 1e-9, "{found:?}");
+        assert!(found.windows(2).all(|w| w[0].1.abs() >= w[1].1.abs()));
+    }
+    let row = model.row(e, 2);
+    assert_eq!(align(&model, e, &row, true).unwrap()[0].0, 2);
+}
+
+#[test]
+fn align_refuses_a_wrong_length() {
+    let t = tiny();
+    let (code, out) = cli(&t, &["align", "layers.0.mlp.down_proj/row/0", "layers.0.mlp.down_proj"]);
+    assert!(code == 1 && out.contains('6') && out.contains('4') && out.contains("--rows"), "{out}");
+    let (code, out) = cli(&t, &["align", "layers.0.mlp.down_proj/row/0", "layers.0.mlp.down_proj", "--rows"]);
+    assert!(code == 0 && out.contains("1.0000"), "{out}");
+}
+
+#[test]
+fn contributions_are_activation_times_column() {
+    let got = contributions(&[2.0, 1.0], &[0.0, 1.0], &[0.5, -3.0]);
+    assert_eq!(got, [(0, 1.0, 0.0), (1, -3.0, -3.0)]);
+    // Sorted by how much A and B differ, then by number.
+    let order: Vec<usize> = contributions(&[1.0, 0.0, 3.0, 1.0], &[0.0; 4], &[1.0, 1.0, -1.0, 1.0]).iter().map(|c| c.0).collect();
+    assert_eq!(order, [2, 0, 3, 1]);
+}
+
+const DOWN: &str = "layers.0.mlp.down_proj";
+
+/// A model whose real-sized down_proj has two neurons that write: neuron 0
+/// writes 1 everywhere, neuron 1 writes 0.5.
+fn wide() -> Tiny {
+    let mut down = vec![0.0; 1024 * 3584];
+    for row in down.chunks_exact_mut(3584) {
+        row[..2].copy_from_slice(&[1.0, 0.5]);
+    }
+    project(&[(full(DOWN), vec![1024, 3584], down)])
+}
+
+/// Label `a` has activations 2 and 4 in neurons 0 and 1, label `b` none. The
+/// MLP writes `mlp_out` everywhere under `a`. Also saves a vector of ones, `ones`.
+fn neuron_run(t: &Tiny, model: &Fingerprint, layers: u32, mlp_out: f32) -> String {
+    let all = (0..layers).flat_map(|l| [Point::Residual, Point::MlpOut, Point::Neurons].map(|p| (p, l)));
+    let mut rec = Recorder::new(all.collect(), 0, 1);
+    for (label, on) in [("a", 1.0), ("b", 0.0)] {
+        rec.begin(vec![label.into()]);
+        let mut neurons = vec![0.0; 3584];
+        neurons[..2].copy_from_slice(&[2.0 * on, 4.0 * on]);
+        for l in 0..layers {
+            // Each layer adds 5 to the residual stream, `mlp_out` of it by its MLP.
+            rec.rows(Point::Residual, l, 0, &[on * 5.0 * (l + 1) as f32; 1024]).unwrap();
+            rec.rows(Point::MlpOut, l, 0, &[on * mlp_out; 1024]).unwrap();
+            rec.rows(Point::Neurons, l, 0, &neurons).unwrap();
+        }
+    }
+    let run = saved_run_of(t, model, "record", true, |p| rec.save(p).unwrap());
+    save_measured(&t.ctx.runs_dir(), &run, "ones", &[1.0; 1024]).unwrap();
+    run
+}
+
+fn contrib(t: &Tiny, run: &str, extra: &[&str]) -> (i32, String) {
+    cli(t, &[&["contrib", run, &format!("{run}/ones"), "a", "b"], extra].concat())
+}
+
+/// The cells of the table row that starts with `first`.
+fn cells<'a>(out: &'a str, first: &str) -> Vec<&'a str> {
+    let row = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|c| c.first() == Some(&first));
+    row.unwrap_or_else(|| panic!("no row {first} in\n{out}"))
+}
+
+#[test]
+fn contrib_uses_the_recorded_model() {
+    let t = wide();
+    // Along ones / 32, a column of ones counts 32: neuron 0 adds 2 * 32, neuron 1 adds 4 * 16.
+    let run = neuron_run(&t, &t.ctx.base.id, 1, 4.0);
+    let (code, out) = contrib(&t, &run, &["--layer", "0"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(cells(&out, "0"), ["0", "64.0000", "0.0000", "64.0000"]);
+    assert_eq!(cells(&out, "1"), ["1", "64.0000", "0.0000", "64.0000"]);
+
+    let text = format!("parent: base\nauthor: test, effort none\n\nfill {DOWN}[:, 0] = 0.0\nwhy: test\n");
+    let release = zerograd::release::apply_edit(&t.ctx, &write_edit(&t, "zero", &text)).unwrap();
+    let run = neuron_run(&t, &release.id, 1, 2.0);
+    let (code, out) = contrib(&t, &run, &["--layer", "0"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(cells(&out, "0"), ["0", "0.0000", "0.0000", "0.0000"]);
+    assert_eq!(cells(&out, "1"), ["1", "64.0000", "0.0000", "64.0000"]);
+    assert!(out.contains("100.0 %"), "{out}");
+}
+
+#[test]
+fn contrib_notices_when_the_sum_is_wrong() {
+    let t = wide();
+    let run = neuron_run(&t, &t.ctx.base.id, 1, 3.9); // the weights say 4
+    let (code, out) = contrib(&t, &run, &["--layer", "0"]);
+    assert!(code == 1 && out.contains("don't add up"), "{out}");
+    let (code, out) = contrib(&t, &run, &["--layer", "0", "--top", "257"]);
+    assert!(code == 2 && out.contains("256"), "{out}");
+}
+
+#[test]
+fn inspect_prints_exact_values() {
+    let t = tiny();
+    let (code, out) = cli(&t, &["inspect", DOWN, "--rows", "0:2", "--cols", "0:3"]);
+    assert_eq!(code, 0, "{out}");
+    let value = |k: u32| half::bf16::from_f32(0.01 * k as f32).to_f32().to_string();
+    assert_eq!(cells(&out, "0"), ["0".into(), value(1), value(2), value(3)]);
+    assert_eq!(cells(&out, "1"), ["1".into(), value(7), value(8), value(9)]);
+    let (code, out) = cli(&t, &["inspect", DOWN]);
+    assert!(code == 0 && out.contains("[4, 6]") && out.contains("0.0100") && out.contains("0.2402"), "{out}");
+    let (code, out) = cli(&t, &["inspect", "layers.0.input_layernorm", "--rows", "1"]);
+    assert_eq!((code, cells(&out, "1")), (0, vec!["1", value(2).as_str()]));
+
+    let w = wide();
+    for (args, says) in [
+        (["--rows", "0:1", "--cols", "0:65"], "64"),
+        (["--rows", "0:41", "--cols", "0:1"], "40"),
+        (["--rows", "0:1", "--cols", "3584:3585"], "out of range"),
+        (["--rows", "2:1", "--cols", "0:1"], "empty"),
+    ] {
+        let (code, out) = cli(&w, &[&["inspect", DOWN][..], &args].concat());
+        assert!(code == 1 && out.contains(says), "{out}");
+    }
+}
+
+#[test]
+fn tables_stay_under_60_lines() {
+    let layers: Vec<_> = (0..24).map(|l| (full(&format!("layers.{l}.mlp.down_proj")), vec![4, 6], vec![0.1; 24])).collect();
+    let many = project(&layers);
+    let run = {
+        // Without neurons, the overview needs no real-sized weights.
+        let all = (0..24).flat_map(|l| [Point::Residual, Point::MlpOut].map(|p| (p, l)));
+        let mut rec = Recorder::new(all.collect(), 0, 1);
+        for (label, on) in [("a", 1.0), ("b", 0.0)] {
+            rec.begin(vec![label.into()]);
+            for l in 0..24 {
+                rec.rows(Point::Residual, l, 0, &[on * 5.0 * (l + 1) as f32; 1024]).unwrap();
+                rec.rows(Point::MlpOut, l, 0, &[on * 4.0; 1024]).unwrap();
+            }
+        }
+        let run = saved_run(&many, "record", true, |p| rec.save(p).unwrap());
+        save_measured(&many.ctx.runs_dir(), &run, "ones", &[1.0; 1024]).unwrap();
+        run
+    };
+    let (code, overview) = contrib(&many, &run, &["--layer", "0-23"]);
+    assert_eq!(code, 0, "{overview}");
+    // residual, mixer and MLP: 5 per layer in total, 4 by the MLP, times 32.
+    assert_eq!(cells(&overview, "0"), ["0", "160.000", "-", "128.000"]);
+    assert_eq!(cells(&overview, "3"), ["3", "640.000", "32.000", "128.000"]);
+
+    let w = wide();
+    let run = neuron_run(&w, &w.ctx.base.id, 1, 4.0);
+    let ones = format!("{run}/ones");
+    let outputs = [
+        (0, overview),
+        contrib(&w, &run, &["--layer", "0", "--top", "256"]),
+        cli(&w, &["align", &ones, DOWN, "--top", "40"]),
+        cli(&w, &["inspect", DOWN, "--rows", "0:40", "--cols", "0:1"]),
+        cli(&w, &["mean-diff", &run, "a", "b", "--at", "residual", "--layer", "0"]),
+    ];
+    for (code, out) in outputs {
+        assert_eq!(code, 0, "{out}");
+        assert!(out.lines().count() <= 60, "{} lines:\n{out}", out.lines().count());
+    }
 }

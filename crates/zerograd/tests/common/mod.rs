@@ -13,6 +13,7 @@ use safetensors::Dtype;
 use tempfile::TempDir;
 use zerograd::context::Context;
 use zerograd::engine::Point;
+use zerograd::fingerprint::Fingerprint;
 use zerograd::model::{TensorEntry, MTP_PREFIX, TEXT_PREFIX, VISION_PREFIX};
 use zerograd::record::Recorder;
 
@@ -64,13 +65,18 @@ pub fn write_safetensors(path: &Path, tensors: &[(String, Vec<usize>, Vec<f32>)]
 
 /// A fresh project in a temporary folder, with the tiny model as its base.
 pub fn tiny() -> Tiny {
+    project(&fixture_tensors())
+}
+
+/// A project whose base model has these tensors.
+pub fn project(tensors: &[(String, Vec<usize>, Vec<f32>)]) -> Tiny {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let base = root.join("models/base");
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("config.json"), br#"{"fixture": true}"#).unwrap();
     std::fs::write(base.join("tokenizer.json"), b"{}").unwrap();
-    write_safetensors(&base.join("model.safetensors"), &fixture_tensors());
+    write_safetensors(&base.join("model.safetensors"), tensors);
     zerograd::base::init_base(root, &base).unwrap();
     let ctx = Context::open(root).unwrap();
     Tiny { _tmp: tmp, ctx }
@@ -136,10 +142,14 @@ pub fn recorded(texts: &[&[(&str, f32)]]) -> Recorder {
 
 /// Saves `save`'s output as a run, finished or not, and returns its id.
 pub fn saved_run(t: &Tiny, kind: &str, finished: bool, save: impl Fn(&Path)) -> String {
-    let base = &t.ctx.base.id;
+    saved_run_of(t, &t.ctx.base.id, kind, finished, save)
+}
+
+/// The same for a run of any model.
+pub fn saved_run_of(t: &Tiny, model: &Fingerprint, kind: &str, finished: bool, save: impl Fn(&Path)) -> String {
     let format = zerograd::gguf::Format::F32;
     let (record, dir) =
-        zerograd::run::create(&t.ctx, kind, base, format, serde_json::json!({}), Default::default()).unwrap();
+        zerograd::run::create(&t.ctx, kind, model, format, serde_json::json!({}), Default::default()).unwrap();
     save(&dir.join("record.safetensors"));
     let id = record.id.clone();
     if finished {

@@ -257,6 +257,24 @@ impl ModelBytes {
         }
     }
 
+    /// Calls `f` with every row of a tensor, in order, as f32. Much faster than
+    /// `get_f32` for whole tensors, and it never holds more than one row. A
+    /// tensor with one dimension is a single row.
+    pub fn for_rows(&self, e: &TensorEntry, mut f: impl FnMut(usize, &[f32])) {
+        let width = *e.shape.last().expect("a tensor with dimensions");
+        let size = e.dtype.bitsize() / 8;
+        let mut row = vec![0.0; width];
+        for (i, raw) in self.tensor_bytes(e).chunks_exact(width * size).enumerate() {
+            let cells = row.iter_mut().zip(raw.chunks_exact(size));
+            match e.dtype {
+                Dtype::BF16 => cells.for_each(|(x, b)| *x = bf16::from_le_bytes([b[0], b[1]]).to_f32()),
+                Dtype::F32 => cells.for_each(|(x, b)| *x = f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                other => panic!("{}: dtype {other:?} is not supported", e.full_name),
+            }
+            f(i, &row);
+        }
+    }
+
     /// Row `i` of a 2-D tensor `[rows, cols]`. For `up_proj` and `gate_proj`
     /// that is what neuron i reads from the residual stream.
     pub fn row(&self, e: &TensorEntry, i: usize) -> Vec<f32> {

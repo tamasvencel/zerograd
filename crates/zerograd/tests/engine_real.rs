@@ -133,3 +133,42 @@ fn recorded_mean_matches_the_official_code() {
         assert!(rel <= 2e-3, "layer {l}: {rel}");
     }
 }
+
+#[test]
+#[ignore = "needs the real model"]
+fn neuron_contributions_add_up() {
+    use zerograd::analysis::weights::{contrib, overview};
+    use zerograd::model::ModelBytes;
+    use zerograd::record::{read_all, Recorder, Recording, Tokenized};
+    let real = Context::open(&root()).unwrap();
+    let engine = Engine::load(&ensure(&real, "base", Format::F32).unwrap()).unwrap();
+    let model = ModelBytes::open_base(&real).unwrap();
+    // The run goes into a temporary project, so the real one stays clean.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ctx = Context::open(&root()).unwrap();
+    ctx.root = tmp.path().to_path_buf();
+
+    let all = [14, 15].into_iter().flat_map(|l| [Point::Residual, Point::MlpOut, Point::Neurons].map(|p| (p, l)));
+    let mut rec = Recorder::new(all.collect(), 0, 1);
+    let texts = [("english", "The bread is on the table next to the window."), ("french", "Le pain est sur la table près de la fenêtre.")];
+    let texts = texts.map(|(label, text)| {
+        let ids = engine.tokenize(text).unwrap();
+        Tokenized { labels: vec![label.to_string(); ids.len()], ids }
+    });
+    read_all(&engine, &texts, &mut rec).unwrap();
+    let id = &ctx.base.id;
+    let (run, dir) =
+        zerograd::run::create(&ctx, "record", id, Format::F32, serde_json::json!({}), Default::default()).unwrap();
+    rec.save(&dir.join("record.safetensors")).unwrap();
+    let run = zerograd::run::finish(&dir, run).unwrap();
+
+    let r = Recording::open(&ctx, &run.id).unwrap();
+    let v = zerograd::analysis::mean_diff::mean_diff(&r, "french", "english", Point::Residual, 15).unwrap().vector;
+    let c = contrib(&r, &model, &ctx.inventory, &v, "french", "english", 15).unwrap();
+    println!("largest error of a sum: {:.1e} of the MLP's output", c.error.unwrap());
+    assert!(c.error.unwrap() <= 1e-3);
+    let o = overview(&r, &model, &ctx.inventory, &v, "french", "english", &[14, 15]).unwrap();
+    let total = o[0].residual.unwrap() + o[1].mixer.unwrap() + o[1].mlp.unwrap();
+    assert!((total - o[1].residual.unwrap()).abs() < 1e-6);
+    assert!((o[1].residual.unwrap() - zerograd::vector::norm(&v)).abs() < 1e-3);
+}

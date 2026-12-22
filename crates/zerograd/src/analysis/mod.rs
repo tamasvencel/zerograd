@@ -3,6 +3,7 @@
 //! never run the model.
 
 pub mod mean_diff;
+pub mod weights;
 
 use std::io::Write;
 
