@@ -271,7 +271,7 @@ Decisions:
   4. releases: id, parent, label, changed weights, author
 - `brief` never shows answers or problems, and costs no practice run. A damaged `run.json` or release is one line with its error; the rest is still printed.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -282,9 +282,13 @@ Decisions:
 | `brief_survives_empty_and_broken_projects` | an empty project: exit 0; one good and one damaged run: both are listed, the damaged one with an error |
 | `brief_is_short_and_shows_no_answers` | 100 runs, 100 vectors and 100 releases: at most 60 lines; an answer containing `canary` doesn't appear |
 
-- [ ] **Step 2:** Run `cargo test --test analysis`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test`. Expected: all pass.
+- [x] **Step 2:** Run `cargo test --test analysis`. Expected: the new tests fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test`. Expected: all pass.
+> **Result (2026-12-22):** done. 144 tests pass (7 new). Tried on two made-up runs of 512 answers with up to 32,768 tokens (350 MB): both commands take under a second. Differences from the plan:
+> - A run stopped by `--max-minutes` counts as finished but lacks answers, mostly the long, looping ones, so its loop rate would look too low. Runs now record how many questions they had (`questions` in the settings). `compare` refuses incomplete runs, and `brief` shows how many answers are missing instead of a loop rate.
+> - `compare::read_answers` returns the answers together with the run and the number missing, in place of `answer_infos`.
+
 - [ ] **Commit** (owner): `compare two models' answers with intervals and summarise the project for each session`
 
 ---
@@ -302,7 +306,7 @@ The commands are tried on a question whose answer is known: French text against 
   2. `lens` of that vector: at least 10 of the top 20 tokens are French words or word pieces, and at most 2 of the bottom 20 are. Tokens that fit both languages count for neither.
   3. The sum check inside `contrib` passes at every layer.
   4. The largest rise along that vector in `contrib --layer 0-23` is reported as it is, with no pass rule.
-- [ ] **Step 2: Run it** in a scratch copy with hard links to the model (`target/check/`, used through `ZEROGRAD_ROOT`), so that `brief` in the real project stays clean: `record` all layers and points (a few minutes on the laptop), then every command of this plan once. If a rule fails, find out why before changing anything, and report the first result too.
+- [ ] **Step 2: Run it** in a scratch copy with hard links to the model (`target/check/`; zerograd works on the folder it is started from), so that `brief` in the real project stays clean: `record` all layers and points (a few minutes on the laptop), then every command of this plan once. If a rule fails, find out why before changing anything, and report the first result too.
 - [ ] **Step 3:** Add to `RULES` in `author/start.py`: start with `zerograd brief`; keep notes for the next session in `edits/notes.md`, because nothing else is remembered. Describe both in `author/README.md`.
 - [ ] **Step 4:** Add the new commands with typical arguments to `test_guard.py` (they must pass the guard), then run `python author/test_guard.py`. Expected: OK.
 - [ ] **Step 5:** Write down the results, the time each command took and its number of lines, and delete `target/check/`.

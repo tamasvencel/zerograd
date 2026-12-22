@@ -2,6 +2,8 @@
 //! behaviour lives in the model. They read finished runs and weight files, and
 //! never run the model.
 
+pub mod brief;
+pub mod compare;
 pub mod lens;
 pub mod mean_diff;
 pub mod weights;

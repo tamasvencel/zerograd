@@ -3,15 +3,18 @@
 mod common;
 
 use common::{cli, full, project, recorded, recorded_at, saved_run, saved_run_of, tiny, write_edit, Tiny};
+use zerograd::analysis::compare::{compare, loop_rates, read_answers, AnswerInfo};
 use zerograd::analysis::lens::{scores, Vocab};
 use zerograd::analysis::mean_diff::{mean_diff, MeanDiff};
 use zerograd::analysis::weights::{align, contributions};
 use zerograd::edit::{parse_edit, VectorSource};
 use zerograd::engine::Point;
 use zerograd::fingerprint::Fingerprint;
+use zerograd::generate::Stop;
 use zerograd::measured::{load_measured, save_measured, save_or_same};
 use zerograd::model::ModelBytes;
 use zerograd::record::{Recorder, Recording};
+use zerograd::stats::bootstrap;
 use zerograd::vector::{cosine, VectorRef};
 
 type Texts<'a> = &'a [&'a [(&'a str, f32)]];
@@ -387,4 +390,131 @@ fn tokens_decode() {
     assert_eq!(text(4).as_deref(), Some("a"));
     assert_eq!(text(6).as_deref(), Some("<é>"));
     assert_eq!((text(5), text(7)), (None, None));
+}
+
+#[test]
+fn bootstrap_is_repeatable_and_sensible() {
+    let values: Vec<f64> = (0..100).map(|i| f64::from(i % 2)).collect();
+    let run = |seed| bootstrap(100, seed, &mut |pick| pick.iter().map(|&i| values[i]).sum::<f64>() / 100.0);
+    let (low, high) = run(1);
+    assert_eq!((low, high), run(1));
+    assert!(low < 0.5 && 0.5 < high && (0.17..=0.22).contains(&(high - low)), "{low} {high}");
+}
+
+fn info(id: &str, sample: u32, stop: Stop) -> AnswerInfo {
+    AnswerInfo { id: id.into(), sample, stop, tokens: 10 }
+}
+
+#[test]
+fn loop_rate_averages_within_problems() {
+    let answers =
+        [info("1", 0, Stop::Limit), info("2", 0, Stop::Cut), info("1", 1, Stop::Finished), info("2", 1, Stop::Limit)];
+    assert_eq!(loop_rates(&answers), [0.5, 1.0]); // 0.75 on average
+}
+
+/// A finished generation run: one answer per entry of `stops`, all problems
+/// different. `questions` is how many it was asked.
+fn answer_run(t: &Tiny, stops: &[&str], questions: usize, max_tokens: u32, problems: &str) -> String {
+    let settings = serde_json::json!({ "samples": 1, "questions": questions, "max_tokens": max_tokens });
+    let inputs = std::collections::BTreeMap::from([("problems".to_string(), Fingerprint::of_bytes(problems.as_bytes()))]);
+    let format = zerograd::gguf::Format::F32;
+    let (record, dir) =
+        zerograd::run::create(&t.ctx, "generate", &t.ctx.base.id, format, settings, inputs).unwrap();
+    let lines = stops.iter().enumerate().map(|(i, stop)| {
+        let tokens = vec![7; if *stop == "finished" { 100 } else { 300 }];
+        let answer = serde_json::json!({
+            "id": format!("p{i}"), "sample": 0, "seed": 1, "tokens": tokens, "text": "canary", "stop": stop, "seconds": 1.5,
+        });
+        format!("{answer}\n")
+    });
+    std::fs::write(dir.join("answers.jsonl"), lines.collect::<String>()).unwrap();
+    zerograd::run::finish(&dir, record).unwrap().id
+}
+
+#[test]
+fn compare_is_paired() {
+    let t = tiny();
+    let a = answer_run(&t, &["limit"; 4], 4, 300, "x");
+    let b = answer_run(&t, &["limit", "finished", "cut", "limit"], 4, 300, "x");
+    let c = compare(&t.ctx, &a, &b).unwrap();
+    assert_eq!((c.a.rate.value, c.b.rate.value, c.difference.value), (1.0, 0.75, -0.25));
+    assert!(c.difference.low <= -0.25 && c.difference.high >= -0.25);
+    assert_eq!((c.a.finished, c.a.finished_length, c.b.finished, c.b.finished_length), (0, None, 1, Some(100.0)));
+
+    let same = compare(&t.ctx, &b, &b).unwrap().difference;
+    assert_eq!((same.value, same.low, same.high), (0.0, 0.0, 0.0));
+
+    let (code, out) = cli(&t, &["compare", &a, &b]);
+    assert!(code == 0 && out.contains("-25.0 %") && out.contains("100.0 %"), "{out}");
+    assert!(out.contains("every answer of A") && !out.contains("every answer of B"), "{out}");
+    assert!(!out.contains("canary"), "{out}");
+}
+
+#[test]
+fn compare_refuses_different_settings() {
+    let t = tiny();
+    let a = answer_run(&t, &["limit"; 4], 4, 300, "x");
+    let error = |other: &str| format!("{:#}", compare(&t.ctx, &a, other).err().unwrap());
+    let e = error(&answer_run(&t, &["limit"; 4], 4, 500, "x"));
+    assert!(e.contains("max_tokens") && e.contains("300") && e.contains("500"), "{e}");
+    let e = error(&answer_run(&t, &["limit"; 4], 4, 300, "y"));
+    assert!(e.contains("problems"), "{e}");
+    let rec = recorded(PLAIN);
+    let e = error(&saved_run(&t, "record", true, |p| rec.save(p).unwrap()));
+    assert!(e.contains("record"), "{e}");
+}
+
+#[test]
+fn compare_refuses_incomplete_or_changed_runs() {
+    let t = tiny();
+    let a = answer_run(&t, &["finished", "limit", "limit", "limit"], 4, 300, "x");
+    // The slow answers are the ones that go missing, so the rate would look too good.
+    let part = answer_run(&t, &["finished"], 4, 300, "x");
+    assert_eq!(read_answers(&t.ctx, &part).unwrap().missing, 3);
+    let e = format!("{:#}", compare(&t.ctx, &a, &part).err().unwrap());
+    assert!(e.contains("3 of 4") && e.contains("--resume"), "{e}");
+    std::fs::write(t.ctx.runs_dir().join(&a).join("answers.jsonl"), "").unwrap();
+    assert!(format!("{:#}", read_answers(&t.ctx, &a).err().unwrap()).contains("changed"));
+}
+
+#[test]
+fn brief_survives_empty_and_broken_projects() {
+    let t = tiny();
+    let (code, out) = cli(&t, &["brief"]);
+    assert!(code == 0 && out.contains("0 of 50 used") && out.contains("none"), "{out}");
+
+    let good = answer_run(&t, &["limit", "finished"], 2, 300, "x");
+    let part = answer_run(&t, &["finished"], 4, 300, "x");
+    let going = saved_run(&t, "record", false, |_| {});
+    std::fs::create_dir_all(t.ctx.runs_dir().join("20990101-broken")).unwrap();
+    std::fs::write(t.ctx.runs_dir().join("20990101-broken/run.json"), "{").unwrap();
+    std::fs::create_dir_all(t.ctx.releases_dir().join("0123456789ab")).unwrap();
+    std::fs::create_dir_all(t.ctx.root.join("logs")).unwrap();
+    std::fs::write(t.ctx.root.join("logs/exposure.jsonl"), "damaged\n").unwrap();
+    let (code, out) = cli(&t, &["brief"]);
+    assert_eq!(code, 0, "{out}");
+    let line = |name: &str| out.lines().find(|l| l.contains(name)).unwrap_or_else(|| panic!("{name}:\n{out}"));
+    assert!(line(&good).contains("50.0 %"), "{out}");
+    assert!(line(&part).contains("3 of 4 answers missing") && !line(&part).contains('%'), "{out}");
+    assert!(line(&going).contains("not finished"), "{out}");
+    assert!(line("20990101-broken").contains("run.json"), "{out}");
+    assert!(line("0123456789ab").contains("release.json"), "{out}");
+    assert!(line("practice runs").contains("line 1"), "{out}");
+}
+
+#[test]
+fn brief_is_short_and_shows_no_answers() {
+    let t = tiny();
+    let runs: Vec<String> = (0..100).map(|_| answer_run(&t, &["limit", "finished"], 2, 300, "x")).collect();
+    let mut last = None;
+    for (i, run) in runs.iter().enumerate() {
+        last = Some(save_measured(&t.ctx.runs_dir(), run, &format!("v{i}"), &[1.0 + i as f32; 4]).unwrap());
+        let text = format!("parent: base\nauthor: test, effort none\n\nset {DOWN}[{}, {}] = {}\nwhy: test\n", i % 4, i % 6, i + 1);
+        zerograd::release::apply_edit(&t.ctx, &write_edit(&t, "e", &text)).unwrap();
+    }
+    let (code, out) = cli(&t, &["brief"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.lines().count() <= 60, "{} lines", out.lines().count());
+    assert!(!out.contains("canary") && out.matches("and 92 older").count() == 3, "{out}");
+    assert!(out.contains(last.unwrap().as_str()), "the newest vector, with its full fingerprint:\n{out}");
 }

@@ -366,6 +366,8 @@ pub struct Job {
     pub parallel: u32,
     /// Fingerprint of the problems file.
     pub problems: Fingerprint,
+    /// How many problems it has. Recorded, so an incomplete run can be noticed later.
+    pub questions: usize,
 }
 
 impl Job {
@@ -376,6 +378,7 @@ impl Job {
         let map = all.as_object_mut().unwrap();
         map.remove("prompt");
         map.remove("seed");
+        map.insert("questions".into(), self.questions.into());
         map.insert("samples".into(), self.settings.samples.into());
         map.insert("parallel".into(), self.parallel.into());
         all
@@ -432,6 +435,7 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
         settings: s.clone(),
         parallel: o.parallel,
         problems: Fingerprint::of_bytes(content.as_bytes()),
+        questions: problems.len(),
     };
     Ok(Plan { problems, content, job, context })
 }

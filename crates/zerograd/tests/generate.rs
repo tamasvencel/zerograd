@@ -189,6 +189,7 @@ fn resume_with_other_settings_is_refused() {
         settings: Settings { temperature, ..Settings::default() },
         parallel: 2,
         problems: Fingerprint::of_bytes(problems.as_bytes()),
+        questions: 1,
     };
     let (record, dir) = open_run(&t.ctx, &job(0.6, "a"), None).unwrap();
     std::fs::write(dir.join("answers.jsonl"), "").unwrap();

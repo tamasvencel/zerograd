@@ -179,6 +179,15 @@ enum Command {
         #[arg(long, default_value = "base")]
         model: String,
     },
+    /// How often two models loop on the same questions, and whether it could be chance.
+    ///
+    /// Loop rate: the share of answers that hit the token limit or were cut off
+    /// as loops. The 95 % interval says where the number could reasonably be
+    /// with other questions of the same kind. Only the model may differ between
+    /// the two runs.
+    Compare { run_a: String, run_b: String },
+    /// Where the project stands: practice runs, latest runs, measured vectors, releases.
+    Brief,
     /// Run on Kaggle's GPUs.
     Job {
         #[command(subcommand)]
@@ -725,6 +734,37 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             table.print(out)?;
             // Measured on the original model with five random vectors.
             writeln!(out, "of {} words and word pieces; a random vector reaches about 5 either way", ranked.len())?;
+        }
+        Command::Compare { run_a, run_b } => {
+            use crate::analysis::{compare, Table};
+            let ctx = Context::open(root)?;
+            let c = compare::compare(&ctx, &run_a, &run_b)?;
+            for (name, side) in [("A", &c.a), ("B", &c.b)] {
+                let model = if side.run.release == ctx.base.id { "base" } else { side.run.release.short() };
+                writeln!(out, "{name}: {model}, run {}", side.run.id)?;
+            }
+            writeln!(out, "{} problems, {} answers each run", c.problems, c.answers)?;
+            let mut table = Table::new(&["loop rate", "", "95 % interval"]);
+            for (name, e) in [("A", c.a.rate), ("B", c.b.rate), ("B - A", c.difference)] {
+                let percent = |x: f64| format!("{:.1} %", 100.0 * x);
+                table.row(vec![name.into(), percent(e.value), format!("{} to {}", percent(e.low), percent(e.high))]);
+            }
+            table.print(out)?;
+            for (name, side) in [("A", &c.a), ("B", &c.b)] {
+                let length = side.finished_length.map_or(String::new(), |l| format!(", {l:.0} tokens on average"));
+                writeln!(out, "finished answers of {name}: {}{length}", side.finished)?;
+            }
+            for (name, side) in [("A", &c.a), ("B", &c.b)] {
+                if side.all_the_same {
+                    let what = if side.finished == 0 { "looped" } else { "finished" };
+                    writeln!(out, "note: every answer of {name} {what}, so its interval says little")?;
+                }
+            }
+        }
+        Command::Brief => {
+            for line in crate::analysis::brief::brief(&Context::open(root)?) {
+                writeln!(out, "{line}")?;
+            }
         }
         Command::Job { action: JobAction::Make { max_minutes, work } } => {
             use crate::job::Work;
