@@ -20,9 +20,13 @@ Each job folder holds run.py and job.json:
     timeout    seconds after which Kaggle stops it
 
 Kaggle runs one single file, so push builds it: common.py + the source (or the
-run's job folder) as a packed archive + run.py. Only the paths in SOURCE_PATHS and
-runs/<run-id>/job/ are ever sent, so .env, models and references can't be uploaded. Downloads go to reference/kaggle/<job>/,
-which git ignores.
+run's job folder) as a packed archive + run.py. Files that are too large for that
+(`big` in the run's spec.json) go into the private dataset zerograd-inputs. It only
+holds the files of the latest such job, so send the next one when that has ended.
+
+Only the paths in SOURCE_PATHS and runs/<run-id>/job/ are ever sent, so .env, models
+and references can't be uploaded. Downloads go to reference/kaggle/<job>/, which git
+ignores.
 """
 
 import base64
@@ -42,13 +46,25 @@ ROOT = HERE.parent
 OUT = ROOT / "reference" / "kaggle"
 SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "vendor", "kaggle"]
 MAX_SCRIPT = 1_000_000  # characters; Kaggle refuses bigger scripts
+INPUTS = "zerograd-inputs"  # the private dataset for large files
 
 
-def kaggle(*args: str) -> str:
-    r = subprocess.run(
+def run_kaggle(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
         [sys.executable, "-X", "utf8", str(ROOT / "tools" / "kg.py"), *args],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
     )
+
+
+def ask(*args: str) -> str | None:
+    """What Kaggle answered, or None if it refused."""
+    r = run_kaggle(*args)
+    return r.stdout if r.returncode == 0 else None
+
+
+def kaggle(*args: str) -> str:
+    """What Kaggle answered. If it refused, this program ends."""
+    r = run_kaggle(*args)
     if r.returncode != 0:
         sys.exit(f"kaggle {' '.join(args)} failed:\n{r.stdout}{r.stderr}")
     return r.stdout
@@ -65,23 +81,36 @@ def source_archive() -> str:
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *SOURCE_PATHS],
         cwd=ROOT, capture_output=True, check=True,
     ).stdout.decode("utf-8")
-    return packed(ROOT, sorted(set(listed.split("\0")) - {""}))
+    return text(packed(ROOT, sorted(set(listed.split("\0")) - {""})))
 
 
-def job_archive(run_id: str) -> str:
-    folder = ROOT / "runs" / run_id / "job"
-    return packed(folder, sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()))
+def big_files(folder: Path) -> list[str]:
+    return sorted(json.loads((folder / "spec.json").read_text(encoding="utf-8")).get("big", {}))
 
 
-def packed(folder: Path, names: list[str]) -> str:
+def job_archive(folder: Path) -> str:
+    """Everything in a run's job folder except the big files."""
+    names = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+    return text(packed(folder, sorted(names - set(big_files(folder)))))
+
+
+def big_archive(folder: Path) -> bytes:
+    return packed(folder, big_files(folder), preset=1)  # quicker; these can be hundreds of MB
+
+
+def text(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def packed(folder: Path, names: list[str], preset: int = 6) -> bytes:
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:xz") as tar:
+    with tarfile.open(fileobj=buf, mode="w:xz", preset=preset) as tar:
         for name in names:
             info = tarfile.TarInfo(name)
             data = (folder / name).read_bytes()
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+    return buf.getvalue()
 
 
 def source_fingerprint() -> str:
@@ -105,18 +134,59 @@ def check_programs(run_id: str) -> None:
         sys.exit(f"Kaggle's programs were built from source {found}, but this job needs {wanted}.\nBuild them again: python kaggle/job.py push build-rust")
 
 
+def check_private(ref: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        kaggle("datasets", "metadata", ref, "-p", tmp)
+        info = json.loads((Path(tmp) / "dataset-metadata.json").read_text(encoding="utf-8"))
+    if info.get("info", info).get("isPrivate") is not True:
+        sys.exit(f"Kaggle doesn't say that the dataset {ref} is private, so nothing more is sent. Look at its settings on kaggle.com.")
+
+
+def send_inputs(who: str, data: bytes) -> None:
+    """Puts the packed files into the private dataset, and waits until jobs can use it."""
+    ref = f"{who}/{INPUTS}"
+
+    def state() -> dict:
+        answer = ask("datasets", "status", ref, "--format", "json")
+        # Kaggle's tool may print a warning about its version first.
+        return json.loads(answer[answer.index("{"):]) if answer else {}
+
+    before = state()
+    with tempfile.TemporaryDirectory() as tmp:
+        # Kaggle would unpack a file called .tar.xz.
+        (Path(tmp) / "inputs.bin").write_bytes(data)
+        meta = {"id": ref, "title": INPUTS, "licenses": [{"name": "other"}]}
+        (Path(tmp) / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+        print(f"dataset: {len(data) / 1024:.0f} KB")
+        if before:
+            check_private(ref)
+            answer = kaggle("datasets", "version", "-p", tmp, "-m", "inputs of the next job", "-d", "-q")
+        else:
+            answer = kaggle("datasets", "create", "-p", tmp, "-q")  # private unless told otherwise
+    for _ in range(120):
+        now = state()
+        if now.get("status") == "ready" and now["current_version_number"] > before.get("current_version_number", 0):
+            return check_private(ref)
+        time.sleep(5)
+    sys.exit(f"the dataset {ref} isn't ready after 10 minutes: {state()}\n{answer}")
+
+
 def push(job: str, spec: dict, run_id: str | None = None) -> None:
     script = (HERE / "common.py").read_text(encoding="utf-8")
     if spec.get("source"):
         script += f'\nSOURCE = "{source_archive()}"\n'
+    folder, datasets = ROOT / "runs" / str(run_id) / "job", []
     if run_id:
         check_programs(run_id)
-        script += f'\nJOB = "{job_archive(run_id)}"\n'
+        script += f'\nJOB = "{job_archive(folder)}"\n'
     script += "\n" + (HERE / job / "run.py").read_text(encoding="utf-8")
     if len(script) > MAX_SCRIPT:
         sys.exit(f"the job's script has {len(script)} characters; Kaggle takes at most {MAX_SCRIPT}")
 
     who = user()
+    if run_id and big_files(folder):
+        send_inputs(who, big_archive(folder))
+        datasets = [f"{who}/{INPUTS}"]
     folder = OUT / "jobs" / job
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "run.py").write_text(script, encoding="utf-8", newline="\n")
@@ -130,7 +200,7 @@ def push(job: str, spec: dict, run_id: str | None = None) -> None:
         "enable_gpu": spec["gpu"],
         "enable_internet": True,
         "kernel_sources": [f"{who}/{s}" for s in spec.get("inputs", [])],
-        "dataset_sources": [],
+        "dataset_sources": datasets,
         "competition_sources": [],
     }
     (folder / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

@@ -1,7 +1,7 @@
 # Runs one zerograd job on 2 x T4: `zerograd job make` prepares it (see
 # crates/zerograd/src/job.rs), and job.py puts it into JOB as a packed archive.
 # Output: run/ (the finished run folder) and results.json.
-import json, re, sys
+import hashlib, json, re, sys, tarfile
 
 
 def check_source(spec, results):
@@ -13,12 +13,29 @@ def check_source(spec, results):
         )
 
 
+def take_big(spec, archive, job):
+    """Unpacks the files that came as a dataset. Stops if they aren't exactly this
+    job's: the dataset is overwritten when another job with large files is sent."""
+    with tarfile.open(archive) as tar:
+        names = tar.getnames()
+        for name, expected in spec["big"].items():
+            if name not in names:
+                sys.exit(f"{name} is not in the dataset: it belongs to another job")
+            tar.extract(name, job, filter="data")
+            with open(job / name, "rb") as f:
+                found = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
+            if found != expected:
+                sys.exit(f"{name} in the dataset is not this job's: found {found}, expected {expected}")
+
+
 def main():
     root, bin_dir, run_dir = TMP / "project", TMP / "bin", WORK / "run"
     job = root / "job"
     with tarfile.open(fileobj=io.BytesIO(base64.b64decode(JOB))) as tar:
         tar.extractall(job, filter="data")
     spec = json.loads((job / "spec.json").read_text(encoding="utf-8"))
+    if spec["big"]:
+        take_big(spec, find_input("inputs.bin"), job)
     rust = find_input("zerograd").parent
     check_source(spec, json.loads((rust.parent / "results.json").read_text()))
 

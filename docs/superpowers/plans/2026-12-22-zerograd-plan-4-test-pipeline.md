@@ -27,6 +27,8 @@ Check `/usage` before each task. **The GPU hours are estimates.** We have measur
 
 Where the numbers come from: the full test has 5,720 answers (500 × 4, 1,319 × 2, 541 × 2). If about 5,000 of them loop to 32,768 tokens, that is 164 million tokens, and both T4s together make about 3.2 million per hour in F16. The low estimate assumes that a loop is noticed after 4,000 to 8,000 tokens.
 
+**Measured on 2026-12-22** (F32, tokens picked on the GPU, 24 answers per GPU): about 2.1 million tokens per hour for full-length answers and up to 2.9 million for short ones. The early-stop check should take 5.5 to 6.5 hours. The full test should take 8 to 16 hours with early stopping; the check will show where loops are noticed. See [m4-kaggle-speed.md](../../results/m4-kaggle-speed.md).
+
 **Before every GPU job longer than an hour, the owner is asked first.**
 
 ## Global Constraints
@@ -275,11 +277,11 @@ Decisions:
 - Only one job with large inputs at a time: a new upload replaces the last one, and a job that was overtaken stops because its fingerprints no longer match.
 - The dataset is always private. `push` checks that before sending sealed questions or answers to them, and stops if it isn't.
 
-- [ ] **Step 1: Write the failing tests:** `big_inputs_travel_as_a_dataset` (1 MB of earlier answers: in `big`, not in the script; the total size check no longer refuses), `wrong_dataset_is_refused` (`run.py`'s check with another fingerprint: exit 1 naming the file), `small_jobs_stay_as_they_were`.
-- [ ] **Step 2:** Run `cargo test --test job`. Expected: they fail.
-- [ ] **Step 3:** Implement. **From here on, `crates/` should not change until Task 8**, because every change needs a new build.
-- [ ] **Step 4:** Run `cargo test`, then `python kaggle/job.py push build-rust` (about 50 minutes, no GPU quota).
-- [ ] **Step 5: A small real job** (under 0.5 GPU hours): 16 of our own questions, F32, 16 parallel, `--stop-loops`; stop it with `--max-minutes`, resume it in a second job with the earlier answers forced through the dataset; then `label` and `record` them. Expected: complete results. Note the F32 speed and the reading speed, and update the estimates above.
+- [x] **Step 1: Write the failing tests:** `big_inputs_travel_as_a_dataset` (1 MB of earlier answers: in `big`, not in the script; the total size check no longer refuses), `wrong_dataset_is_refused` (`run.py`'s check with another fingerprint: exit 1 naming the file), `small_jobs_stay_as_they_were`.
+- [x] **Step 2:** Run `cargo test --test job`. Expected: they fail.
+- [x] **Step 3:** Implement. **From here on, `crates/` should not change until Task 8**, because every change needs a new build.
+- [x] **Step 4:** Run `cargo test`, then `python kaggle/job.py push build-rust` (about 50 minutes, no GPU quota).
+- [x] **Step 5: A small real job** (under 0.5 GPU hours): 16 of our own questions, F32, 16 parallel, `--stop-loops`; stop it with `--max-minutes`, resume it in a second job with the earlier answers forced through the dataset; then `label` and `record` them. Expected: complete results. Note the F32 speed and the reading speed, and update the estimates above.
 - [ ] **Commit** (owner): `send large inputs to Kaggle through a private dataset`
 
 ---
@@ -290,8 +292,8 @@ Decisions:
 - Create: `docs/results/m4-early-stop-check.md`
 - Modify: `src/loops.rs` (`CHOSEN`, only if the first rule fails)
 
-- [ ] **Step 1:** Write the rule and the three settings from this plan into the results file, before the run.
-- [ ] **Step 2: Ask the owner, then run** `data/practice/check.jsonl` (400 questions, 1 answer each) on the original model: F32, 16 parallel, 32,768 tokens, no early stopping. Expected: 4 to 7 GPU hours, in one or two jobs.
+- [x] **Step 1:** Write the rule and the three settings from this plan into the results file, before the run.
+- [ ] **Step 2: Ask the owner, then run** `data/practice/check.jsonl` (400 questions, 1 answer each) on the original model: F32, 24 parallel, 32,768 tokens, no early stopping. Expected: 4 to 7 GPU hours, in one or two jobs.
 - [ ] **Step 3:** Run `loop-check <run>`. Expected: at least 300 flagged answers and fewer than 1 % of them finished anyway. If the first setting fails, the next one decides, as fixed above.
 - [ ] **Step 4:** Write down all counts, also for the settings that weren't needed, the tokens saved, and the new estimate for the full test. If `CHOSEN` changed, build the Kaggle programs again.
 - [ ] **Commit** (owner): `check that answers stopped as loops would never have finished`
@@ -304,7 +306,7 @@ Decisions:
 - Create: `docs/results/m4-original-model.md`
 
 - [ ] **Step 1: Ask the owner, with the new estimate.** If it is above 25 GPU hours, offer the choice between spreading it over two weeks and taking fewer samples.
-- [ ] **Step 2: Run** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as separate jobs, F32, 16 parallel, 32,768 tokens, with the early-stop decision of Task 6. Outside author mode, so no practice runs are used.
+- [ ] **Step 2: Run** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as separate jobs, F32, 24 parallel, 32,768 tokens, with the early-stop decision of Task 6. Outside author mode, so no practice runs are used.
 - [ ] **Step 3:** `score` each run. Compare with MIT's four numbers by the rule fixed above.
 - [ ] **Step 4:** If they match, the variant is fixed for all later tests. If not, look for the reason in this order, on practice questions only: the added line in the question, the sampler order, the chat template. Any new full test needs the owner's decision.
 - [ ] **Step 5:** Write down all variants with intervals, loop rates, GPU hours and the decision. Totals only.

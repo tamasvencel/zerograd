@@ -1,0 +1,1 @@
+{ "slug": "zerograd-speed-check", "gpu": true, "source": false, "inputs": ["zerograd-build-llama"], "timeout": 2400 }

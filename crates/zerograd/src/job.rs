@@ -23,6 +23,7 @@ use crate::{generate, record};
 pub const MAX_MINUTES: u32 = 480;
 
 /// The files of a job travel inside the job's script, which can't be big.
+/// Beyond this many bytes, the largest go into a private Kaggle dataset.
 pub const MAX_BYTES: usize = 700_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +35,9 @@ pub struct JobSpec {
     /// Arguments for `zerograd` on Kaggle.
     pub command: Vec<String>,
     pub inputs: BTreeMap<String, Fingerprint>,
+    /// The files that are too large for the script and travel as a dataset.
+    #[serde(default)]
+    pub big: BTreeMap<String, Fingerprint>,
     /// The source code that Kaggle's programs must be built from.
     pub source: Fingerprint,
     pub max_minutes: u32,
@@ -177,8 +181,6 @@ pub fn make(
         Some((_, dir)) => std::fs::read(dir.join("answers.jsonl")).unwrap_or_default(),
         None => Vec::new(),
     };
-    let size = content.len() + answers.len();
-    ensure!(size <= MAX_BYTES, "the job's inputs have {size} bytes, and at most {MAX_BYTES} fit in a job for now");
     let done = answers.iter().filter(|&&b| b == b'\n').count();
     ensure!(done < total, "nothing is missing from this run");
     if kind == "generate" {
@@ -195,12 +197,23 @@ pub fn make(
     command.splice(0..0, [text(kind), text(model)]);
     command.push(record.id.clone());
     let file = format!("{input}.jsonl");
+    let mut files = [(file.as_str(), content.as_bytes()), ("answers.jsonl", &answers[..])];
+    files.sort_by_key(|(_, data)| std::cmp::Reverse(data.len()));
+    let mut in_script: usize = files.iter().map(|(_, data)| data.len()).sum();
+    let mut big = BTreeMap::new();
+    for (name, data) in files {
+        if in_script > MAX_BYTES {
+            big.insert(name.to_string(), Fingerprint::of_bytes(data));
+            in_script -= data.len();
+        }
+    }
     let spec = JobSpec {
         run_id: record.id,
         release,
         releases,
         command,
         inputs: BTreeMap::from([(file.clone(), input_fp)]),
+        big,
         source,
         max_minutes,
     };

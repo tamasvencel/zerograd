@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{tiny, write_edit, Tiny};
+use zerograd::fingerprint::Fingerprint;
 use zerograd::generate::{Options, Settings};
 use zerograd::gguf::Format;
 use zerograd::job::{accept, make, source_fingerprint, JobSpec, Work};
@@ -55,6 +56,16 @@ fn stopping_loops_reaches_kaggle() {
     o.settings.stop_loops = Some(zerograd::loops::RULES[zerograd::loops::CHOSEN]);
     let spec = make(&t.ctx, "base", Work::Generate(o), 30, &mut |_, _| Ok(())).unwrap();
     assert_eq!(spec.command[spec.command.len() - 3..], ["--stop-loops", "--resume", &spec.run_id]);
+}
+
+#[test]
+fn penalty_sees_the_whole_answer_and_no_more() {
+    let t = with_source();
+    let spec = make_job(&t, "base", None).unwrap();
+    let run = std::fs::read_to_string(t.ctx.runs_dir().join(&spec.run_id).join("run.json")).unwrap();
+    let run: serde_json::Value = serde_json::from_str(&run).unwrap();
+    // The question takes at most 66 tokens and the answer 100, rounded up.
+    assert_eq!(run["settings"]["repeat_last_n"], 256);
 }
 
 fn make_job(t: &Tiny, id: &str, resume: Option<&str>) -> anyhow::Result<JobSpec> {
@@ -206,9 +217,108 @@ fn a_resumed_job_only_adds_answers() {
 #[test]
 fn bad_jobs_are_refused() {
     let t = with_source();
-    assert!(make(&t.ctx, "base", work(&t, None), 481, &mut |_, _| Ok(())).is_err());
-    let long = format!("{{\"id\":\"a\",\"question\":\"{}\"}}\n", "x".repeat(700_001));
-    std::fs::write(t.ctx.root.join("problems.jsonl"), long).unwrap();
-    let e = make(&t.ctx, "base", work(&t, None), 30, &mut |_, _| Ok(())).unwrap_err().to_string();
+    let e = make(&t.ctx, "base", work(&t, None), 481, &mut |_, _| Ok(())).unwrap_err().to_string();
     assert!(!t.ctx.runs_dir().exists(), "{e}");
+}
+
+/// Runs Python code that can import kaggle/job.py as `job` and kaggle/run/run.py as `run`.
+fn with_kaggle(code: &str) -> (Option<i32>, String) {
+    let r = python(&["-c", &format!("import sys; sys.path[:0] = ['kaggle', 'kaggle/run']; import job, run\n{code}")]);
+    (r.status.code(), String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr))
+}
+
+/// A resumed job that brings along 1 MB of earlier answers.
+fn big_job(t: &Tiny) -> (JobSpec, PathBuf, String) {
+    let spec = make_job(t, "base", None).unwrap();
+    let earlier = format!("{}\n", "canary ".repeat(150_000));
+    accept(&t.ctx, &spec.run_id, pretend_kaggle(t, &spec, &earlier).path()).unwrap();
+    let spec = make_job(t, "base", Some(&spec.run_id)).unwrap();
+    let job = t.ctx.runs_dir().join(&spec.run_id).join("job");
+    (spec, job, earlier)
+}
+
+#[test]
+fn big_inputs_travel_as_a_dataset() {
+    let t = with_source();
+    let (spec, job, earlier) = big_job(&t);
+    // Only the big file goes there; the questions stay in the script.
+    assert_eq!(spec.big, [("answers.jsonl".to_string(), Fingerprint::of_bytes(earlier.as_bytes()))].into());
+    let there = tempfile::tempdir().unwrap();
+    let (code, out) = with_kaggle(&format!(
+        "from pathlib import Path; import base64, io, json, tarfile
+folder, there = Path({:?}), Path({:?})
+spec = json.loads((folder / 'spec.json').read_text())
+small = tarfile.open(fileobj=io.BytesIO(base64.b64decode(job.job_archive(folder))))
+print(sorted(small.getnames()))
+small.extractall(there, filter='data')
+(there / 'inputs.bin').write_bytes(job.big_archive(folder))
+run.take_big(spec, there / 'inputs.bin', there)",
+        job, there.path()
+    ));
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("problems.jsonl") && !out.contains("answers.jsonl"), "{out}");
+    assert_eq!(std::fs::read_to_string(there.path().join("answers.jsonl")).unwrap(), earlier);
+}
+
+#[test]
+fn wrong_dataset_is_refused() {
+    let t = with_source();
+    let (_, job, _) = big_job(&t);
+    let there = tempfile::tempdir().unwrap();
+    for (change, why) in [
+        ("spec['big']['answers.jsonl'] = 'sha256:00'", "answers.jsonl"),
+        ("spec['big']['texts.jsonl'] = 'sha256:00'", "texts.jsonl"),
+    ] {
+        let (code, out) = with_kaggle(&format!(
+            "from pathlib import Path; import json
+folder, there = Path({job:?}), Path({:?})
+spec = json.loads((folder / 'spec.json').read_text())
+(there / 'inputs.bin').write_bytes(job.big_archive(folder))
+{change}
+run.take_big(spec, there / 'inputs.bin', there)",
+            there.path()
+        ));
+        assert!(code == Some(1) && out.contains(why) && !out.contains("Traceback"), "{out}");
+    }
+}
+
+#[test]
+fn small_jobs_stay_as_they_were() {
+    let t = with_source();
+    let spec = make_job(&t, "base", None).unwrap();
+    assert!(spec.big.is_empty());
+    // A job from before this existed can still be read.
+    let mut old = serde_json::to_value(&spec).unwrap();
+    old.as_object_mut().unwrap().remove("big");
+    assert_eq!(serde_json::from_value::<JobSpec>(old).unwrap(), spec);
+}
+
+#[test]
+fn inputs_are_never_sent_to_a_public_dataset() {
+    // `kaggle` is replaced, so nothing leaves the computer here.
+    let send = |private: &str| {
+        with_kaggle(&format!(
+            "import json; from pathlib import Path
+calls = []
+def fake(*args):
+    calls.append(args[1])
+    if args[1] == 'status':
+        # Kaggle's tool can print a warning before its answer.
+        return 'Warning: an old version\\n' + json.dumps(dict(status='ready', current_version_number=calls.count('version') + 4))
+    if args[1] == 'metadata':
+        (Path(args[args.index('-p') + 1]) / 'dataset-metadata.json').write_text(json.dumps(dict(info=dict(isPrivate={private}))))
+    return ''
+job.kaggle = job.ask = fake
+try:
+    job.send_inputs('someone', b'data')
+finally:
+    print(calls)"
+        ))
+    };
+    let (code, out) = send("True");
+    assert!(code == Some(0) && out.contains("'version'"), "{out}");
+    for private in ["False", "None"] {
+        let (code, out) = send(private);
+        assert!(code == Some(1) && out.contains("private") && !out.contains("'version'"), "{out}");
+    }
 }

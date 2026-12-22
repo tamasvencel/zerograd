@@ -103,6 +103,7 @@ fn request_pins_every_sampling_field() {
         "prompt": "hi", "seed": 7, "temperature": 0.6, "top_p": 0.95, "top_k": 20, "presence_penalty": 1.5,
         "n_predict": 32768, "min_p": 0.0, "repeat_penalty": 1.0, "repeat_last_n": 262144,
         "samplers": ["penalties", "temperature", "top_k", "top_p"],
+        "backend_sampling": true,
         "cache_prompt": false, "return_tokens": true, "stream": true,
     });
     assert_eq!(request_body("hi", &Settings::default(), 7), expected);

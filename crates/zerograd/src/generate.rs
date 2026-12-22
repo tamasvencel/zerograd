@@ -73,6 +73,9 @@ pub struct Settings {
     pub top_k: u32,
     pub presence_penalty: f64,
     pub max_tokens: u32,
+    /// How far the presence penalty looks back. `plan` sets it to the space each
+    /// answer has, question included, so it always sees the whole text.
+    pub window: u32,
     /// Answers per problem.
     pub samples: u32,
     /// Cuts an answer off once it repeats itself in this way.
@@ -88,6 +91,7 @@ impl Default for Settings {
             top_k: 20,
             presence_penalty: 1.5,
             max_tokens: 32_768,
+            window: MAX_CONTEXT,
             samples: 1,
             stop_loops: None,
         }
@@ -117,10 +121,13 @@ pub fn request_body(prompt: &str, s: &Settings, seed: u32) -> serde_json::Value 
         "n_predict": s.max_tokens,
         "min_p": 0.0,
         "repeat_penalty": 1.0,
-        // The penalty looks back over the whole text. This llama.cpp version
-        // refuses -1 ("all"), so give it the longest possible text.
-        "repeat_last_n": MAX_CONTEXT,
+        // This llama.cpp version refuses -1 ("all"). A window larger than the
+        // text changes nothing but makes generating slower.
+        "repeat_last_n": s.window,
         "samplers": ["penalties", "temperature", "top_k", "top_p"],
+        // Picks the next token on the GPU. The same seed gives the same tokens as
+        // on the processor, which is several times slower with many answers at once.
+        "backend_sampling": true,
         "cache_prompt": false,
         "return_tokens": true,
         "stream": true,
@@ -464,7 +471,7 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
     let job = Job {
         release: crate::release::full_id(ctx, id)?,
         format: o.format,
-        settings: s.clone(),
+        settings: Settings { window: context, ..s.clone() },
         parallel: o.parallel,
         problems: Fingerprint::of_bytes(content.as_bytes()),
         questions: problems.len(),
@@ -508,7 +515,7 @@ pub fn generate(
     std::fs::write(dir.join("problems.jsonl"), content)?;
     let deadline = o.max_time.map(|t| begun + t);
     let path = dir.join("answers.jsonl");
-    let outcome = generate_all(&urls, o.parallel, &problems, &o.settings, &path, deadline, &|| o.settings.watch())
+    let outcome = generate_all(&urls, o.parallel, &problems, &job.settings, &path, deadline, &|| job.settings.watch())
         .map_err(|e| anyhow!("run {}: {e:#}", record.id))?;
     Ok((crate::run::finish(&dir, record)?, outcome))
 }
