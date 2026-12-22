@@ -1,3 +1,4 @@
+pub mod analysis;
 pub mod author;
 pub mod base;
 pub mod build;
@@ -20,3 +21,4 @@ pub mod release;
 pub mod run;
 pub mod server;
 pub mod stats;
+pub mod vector;

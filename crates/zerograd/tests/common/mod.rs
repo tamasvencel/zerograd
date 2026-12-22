@@ -12,7 +12,9 @@ use safetensors::tensor::TensorView;
 use safetensors::Dtype;
 use tempfile::TempDir;
 use zerograd::context::Context;
+use zerograd::engine::Point;
 use zerograd::model::{TensorEntry, MTP_PREFIX, TEXT_PREFIX, VISION_PREFIX};
+use zerograd::record::Recorder;
 
 pub struct Tiny {
     _tmp: TempDir, // deleted when the test ends
@@ -100,4 +102,48 @@ pub fn copy_base(t: &Tiny, to: &Path) {
             std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
         }
     }
+}
+
+/// Runs one command line and returns its exit code and output.
+pub fn cli(t: &Tiny, args: &[&str]) -> (i32, String) {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let mut out = Vec::new();
+    let code = zerograd::cli::run(&t.ctx.root, &args, &mut out);
+    (code, String::from_utf8(out).unwrap())
+}
+
+/// Residual rows whose every number is `value(position)`.
+pub fn rows(positions: std::ops::Range<usize>, value: impl Fn(usize) -> f32) -> Vec<f32> {
+    positions.flat_map(|p| vec![value(p); 1024]).collect()
+}
+
+/// Records the texts at the residual stream of the given layers. Each position
+/// has a label and a value, which fills its whole row.
+pub fn recorded_at(layers: &[u32], texts: &[&[(&str, f32)]]) -> Recorder {
+    let mut rec = Recorder::new(layers.iter().map(|&l| (Point::Residual, l)).collect(), 0, 1);
+    for text in texts {
+        rec.begin(text.iter().map(|(l, _)| l.to_string()).collect());
+        for &layer in layers {
+            rec.rows(Point::Residual, layer, 0, &rows(0..text.len(), |p| text[p].1)).unwrap();
+        }
+    }
+    rec
+}
+
+pub fn recorded(texts: &[&[(&str, f32)]]) -> Recorder {
+    recorded_at(&[0], texts)
+}
+
+/// Saves `save`'s output as a run, finished or not, and returns its id.
+pub fn saved_run(t: &Tiny, kind: &str, finished: bool, save: impl Fn(&Path)) -> String {
+    let base = &t.ctx.base.id;
+    let format = zerograd::gguf::Format::F32;
+    let (record, dir) =
+        zerograd::run::create(&t.ctx, kind, base, format, serde_json::json!({}), Default::default()).unwrap();
+    save(&dir.join("record.safetensors"));
+    let id = record.id.clone();
+    if finished {
+        zerograd::run::finish(&dir, record).unwrap();
+    }
+    id
 }

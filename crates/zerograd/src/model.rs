@@ -257,6 +257,15 @@ impl ModelBytes {
         }
     }
 
+    /// Row `i` of a 2-D tensor `[rows, cols]`. For `up_proj` and `gate_proj`
+    /// that is what neuron i reads from the residual stream.
+    pub fn row(&self, e: &TensorEntry, i: usize) -> Vec<f32> {
+        assert_eq!(e.shape.len(), 2, "{}: row needs a 2-D tensor", e.full_name);
+        let (rows, cols) = (e.shape[0], e.shape[1]);
+        assert!(i < rows, "{}: row {i} out of range ({rows} rows)", e.full_name);
+        (0..cols).map(|c| self.get_f32(e, (i * cols + c) as u64)).collect()
+    }
+
     /// Column `j` of a 2-D tensor `[rows, cols]`: element (r, j) for every r.
     /// For `down_proj` that is what neuron j writes into the residual stream.
     pub fn column(&self, e: &TensorEntry, j: usize) -> Vec<f32> {

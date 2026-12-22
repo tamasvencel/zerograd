@@ -135,7 +135,7 @@ Decisions:
 - `--model` is a release id or `base` (the default), and only matters for columns and rows.
 - `similar` also prints what chance looks like for that length: `1/sqrt(n)`, about 0.031 for 1,024 numbers.
 
-- [ ] **Step 1: Write the failing tests** (a helper writes a small finished recording into `tiny()`):
+- [x] **Step 1: Write the failing tests** (a helper writes a small finished recording into `tiny()`):
 
 | Test | Asserts |
 |---|---|
@@ -148,9 +148,11 @@ Decisions:
 | `vector_names_parse` | the three forms parse; `a/b/c`, `x/col/-1` and `../a/b` are `Err` |
 | `similar_checks_lengths` | 1 for a vector with itself; lengths 1,024 and 3,584: `Err` naming both |
 
-- [ ] **Step 2:** Run `cargo test --test analysis`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test`. Expected: all pass.
+- [x] **Step 2:** Run `cargo test --test analysis`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test`. Expected: all pass.
+> **Result (2026-12-22):** done. 127 tests pass (9 new). Also added: a difference of zero is not saved, and comparing a label with itself is refused. `similar` was tried on the real model; `mean-diff` so far only on hand-made recordings (Task 6 uses a real one).
+
 - [ ] **Commit** (owner): `measure the difference between two kinds of text as a reusable vector`
 
 ---

@@ -80,6 +80,38 @@ enum Command {
     /// different text when several answers run in parallel, because computing
     /// them together changes the rounding.
     Generate(GenerateArgs),
+    /// The average internal values under label A minus those under label B.
+    ///
+    /// With one layer, the difference is saved as a measured vector, and the
+    /// last line can be pasted into an edit file. With several layers, it only
+    /// prints a table.
+    ///
+    /// size: the difference's length. vs spread: its length next to how much
+    /// the values vary anyway. halves: the same measurement on each half of the
+    /// texts, compared; near 1 means both halves show the same direction.
+    MeanDiff {
+        /// A finished recording.
+        run: String,
+        a: String,
+        b: String,
+        /// residual, mlp_out or neurons.
+        #[arg(long, value_parser = crate::engine::Point::from_name)]
+        at: crate::engine::Point,
+        /// One layer, or several such as 0-23 or 3,15.
+        #[arg(long)]
+        layer: String,
+    },
+    /// How far two vectors point the same way (cosine: 1 same, 0 unrelated, -1 opposite).
+    ///
+    /// A vector is a measured one, <run>/<name>, or part of a weight matrix:
+    /// <tensor>/col/<number> or <tensor>/row/<number>.
+    Similar {
+        v1: String,
+        v2: String,
+        /// The model that columns and rows are taken from: a release, or `base`.
+        #[arg(long, default_value = "base")]
+        model: String,
+    },
     /// Run on Kaggle's GPUs.
     Job {
         #[command(subcommand)]
@@ -463,6 +495,43 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             if !o.errors.is_empty() {
                 bail!("{} requests failed:\n{}", o.errors.len(), o.errors.join("\n"));
             }
+        }
+        Command::MeanDiff { run, a, b, at, layer } => {
+            use crate::analysis::{mean_diff, Table};
+            let ctx = Context::open(root)?;
+            let r = crate::record::Recording::open(&ctx, &run)?;
+            let layers = crate::record::parse_layers(&layer)?;
+            let diffs =
+                layers.iter().map(|&l| mean_diff::mean_diff(&r, &a, &b, at, l)).collect::<anyhow::Result<Vec<_>>>()?;
+            for (name, label) in [("A", &a), ("B", &b)] {
+                let texts = r.texts(label).map_or("-".into(), |n| n.to_string());
+                writeln!(out, "{name}: {label}, {} positions, {texts} texts", r.count(label)?)?;
+            }
+            let mut table = Table::new(&["layer", "size", "vs spread", "halves"]);
+            for (l, d) in layers.iter().zip(&diffs) {
+                let vs_spread = if d.vs_spread.is_finite() { format!("{:.3}", d.vs_spread) } else { "-".into() };
+                let halves = d.halves.map_or("-".into(), |h| format!("{h:.3}"));
+                table.row(vec![l.to_string(), format!("{:.3}", d.size), vs_spread, halves]);
+            }
+            table.print(out)?;
+            if let ([layer], [d]) = (&layers[..], &diffs[..]) {
+                if d.size == 0.0 {
+                    bail!("there is no difference between {a} and {b} here, so nothing was saved");
+                }
+                let name = mean_diff::file_name(&a, &b, at, *layer);
+                let fingerprint = crate::measured::save_or_same(&ctx.runs_dir(), &run, &name, &d.vector)?;
+                writeln!(out, "saved; to use it in an edit:")?;
+                writeln!(out, "vector {} = measured \"{run}/{name}\" {fingerprint}", mean_diff::edit_name(&a, &b))?;
+            }
+        }
+        Command::Similar { v1, v2, model } => {
+            use crate::vector::{cosine, VectorRef};
+            let (v1, v2) = (VectorRef::parse(&v1)?, VectorRef::parse(&v2)?);
+            let ctx = Context::open(root)?;
+            let model = crate::release::open_parent(&ctx, &crate::release::full_id(&ctx, &model)?)?;
+            let (v1, v2) = (v1.load(&ctx, &model)?, v2.load(&ctx, &model)?);
+            writeln!(out, "cosine: {:.4}", cosine(&v1, &v2)?)?;
+            writeln!(out, "chance: about {:.4} either way, for {} numbers", 1.0 / (v1.len() as f64).sqrt(), v1.len())?;
         }
         Command::Job { action: JobAction::Make { max_minutes, work } } => {
             use crate::job::Work;

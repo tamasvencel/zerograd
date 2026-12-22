@@ -62,22 +62,55 @@ pub fn save_measured(runs_dir: &Path, run: &str, name: &str, values: &[f32]) -> 
     Fingerprint::of_file(&path)
 }
 
-/// Loads a measured vector, refusing it if the file's fingerprint isn't `expected`.
-pub fn load_measured(runs_dir: &Path, reference: &str, expected: &Fingerprint) -> anyhow::Result<Vec<f32>> {
+/// Saves a measured vector, or accepts the one already saved under this name if
+/// it holds exactly the same numbers. Repeating a measurement is then harmless.
+pub fn save_or_same(runs_dir: &Path, run: &str, name: &str, values: &[f32]) -> anyhow::Result<Fingerprint> {
+    let reference = format!("{run}/{name}");
+    check_reference(&reference)?;
+    if !measured_path(runs_dir, &reference).exists() {
+        return save_measured(runs_dir, run, name, values);
+    }
+    let (saved, fingerprint) = open_measured(runs_dir, &reference)?;
+    if saved != values {
+        bail!("measured vector {reference:?} already exists with other numbers");
+    }
+    Ok(fingerprint)
+}
+
+/// A measured vector's file: its path, bytes and fingerprint.
+fn read_file(runs_dir: &Path, reference: &str) -> anyhow::Result<(PathBuf, Vec<u8>, Fingerprint)> {
     check_reference(reference)?;
     let path = measured_path(runs_dir, reference);
     if !path.is_file() {
         bail!("measured vector {reference:?} not found at {}", path.display());
     }
-    let actual = Fingerprint::of_file(&path)?;
-    if &actual != expected {
-        bail!("measured vector {reference:?}: fingerprint does not match (file has {actual}, edit says {expected})");
-    }
     let bytes = std::fs::read(&path)?;
-    let st = SafeTensors::deserialize(&bytes).map_err(|e| anyhow::anyhow!("{}: {e:?}", path.display()))?;
+    let fingerprint = Fingerprint::of_bytes(&bytes);
+    Ok((path, bytes, fingerprint))
+}
+
+/// The numbers in a measured vector's file.
+fn numbers(path: &Path, bytes: &[u8]) -> anyhow::Result<Vec<f32>> {
+    let st = SafeTensors::deserialize(bytes).map_err(|e| anyhow::anyhow!("{}: {e:?}", path.display()))?;
     let t = st.tensor("vector").map_err(|_| anyhow::anyhow!("{}: no tensor named `vector`", path.display()))?;
     if t.dtype() != Dtype::F32 || t.shape().len() != 1 {
         bail!("{}: `vector` must be F32 with one dimension", path.display());
     }
     Ok(t.data().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+}
+
+/// Loads a measured vector, refusing it if the file's fingerprint isn't `expected`.
+pub fn load_measured(runs_dir: &Path, reference: &str, expected: &Fingerprint) -> anyhow::Result<Vec<f32>> {
+    let (path, bytes, actual) = read_file(runs_dir, reference)?;
+    // Before reading any numbers, so a changed file is reported as changed.
+    if &actual != expected {
+        bail!("measured vector {reference:?}: fingerprint does not match (file has {actual}, edit says {expected})");
+    }
+    numbers(&path, &bytes)
+}
+
+/// Loads a measured vector, whatever it holds, with its fingerprint.
+pub fn open_measured(runs_dir: &Path, reference: &str) -> anyhow::Result<(Vec<f32>, Fingerprint)> {
+    let (path, bytes, fingerprint) = read_file(runs_dir, reference)?;
+    Ok((numbers(&path, &bytes)?, fingerprint))
 }

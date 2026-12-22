@@ -2,14 +2,9 @@
 
 mod common;
 
-use common::{tiny, Tiny};
+use common::{recorded, rows, saved_run, tiny};
 use zerograd::engine::Point;
 use zerograd::record::{parse_layers, parse_texts, Recorder, Recording, Sums};
-
-/// Residual rows whose every number is `value(position)`.
-fn rows(positions: std::ops::Range<usize>, value: impl Fn(usize) -> f32) -> Vec<f32> {
-    positions.flat_map(|p| vec![value(p); 1024]).collect()
-}
 
 #[test]
 fn sums_match_hand_values() {
@@ -137,36 +132,6 @@ fn saved_file_has_the_promised_names() {
     assert_eq!(names, expected);
     assert_eq!(st.tensor("a/sample/3").unwrap().shape(), [2, 1024]);
     assert_eq!(st.tensor("a/neurons/3/sum").unwrap().shape(), [3584]);
-}
-
-/// Records one text per entry at residual layer 0. Each position has a label and
-/// a value, which fills its whole row.
-fn recorded(texts: &[&[(&str, f32)]]) -> Recorder {
-    let mut rec = Recorder::new(vec![(Point::Residual, 0)], 0, 1);
-    for text in texts {
-        rec.begin(text.iter().map(|(l, _)| l.to_string()).collect());
-        rec.rows(Point::Residual, 0, 0, &rows(0..text.len(), |p| text[p].1)).unwrap();
-    }
-    rec
-}
-
-/// Saves `save`'s output as a run, finished or not, and returns its id.
-fn saved_run(t: &Tiny, kind: &str, finished: bool, save: impl Fn(&std::path::Path)) -> String {
-    let (record, dir) = zerograd::run::create(
-        &t.ctx,
-        kind,
-        &t.ctx.base.id,
-        zerograd::gguf::Format::F32,
-        serde_json::json!({}),
-        Default::default(),
-    )
-    .unwrap();
-    save(&dir.join("record.safetensors"));
-    let id = record.id.clone();
-    if finished {
-        zerograd::run::finish(&dir, record).unwrap();
-    }
-    id
 }
 
 #[test]
