@@ -5,6 +5,12 @@ Usage (from the repository root, with tools/.venv/Scripts/python):
     kaggle/job.py wait build-llama     wait until it ends (exit code 1 if it failed)
     kaggle/job.py log build-llama      print its log as plain text
     kaggle/job.py fetch gpu-check [regex]   download its output files
+    kaggle/job.py source               print the fingerprint of the source code
+
+The folder `run` is for runs made by `zerograd job make`, and needs the run's id.
+`zerograd job push|status|fetch <run-id>` call these:
+    kaggle/job.py push|wait|status|log run <run-id>
+    kaggle/job.py fetch run <run-id> <folder>
 
 Each job folder holds run.py and job.json:
     slug       name of the private Kaggle notebook
@@ -13,26 +19,29 @@ Each job folder holds run.py and job.json:
     inputs     slugs of jobs whose output files this one reads
     timeout    seconds after which Kaggle stops it
 
-Kaggle runs one single file, so push builds it: common.py + the source as a
-packed archive + run.py. Only the paths in SOURCE_PATHS are ever sent, so .env,
-models and references can't be uploaded. Downloads go to reference/kaggle/<job>/,
+Kaggle runs one single file, so push builds it: common.py + the source (or the
+run's job folder) as a packed archive + run.py. Only the paths in SOURCE_PATHS and
+runs/<run-id>/job/ are ever sent, so .env, models and references can't be uploaded. Downloads go to reference/kaggle/<job>/,
 which git ignores.
 """
 
 import base64
+import hashlib
 import io
 import json
 import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / "reference" / "kaggle"
-SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "spikes/s1-llama", "vendor"]
+SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "vendor", "kaggle"]
+MAX_SCRIPT = 1_000_000  # characters; Kaggle refuses bigger scripts
 
 
 def kaggle(*args: str) -> str:
@@ -56,21 +65,56 @@ def source_archive() -> str:
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *SOURCE_PATHS],
         cwd=ROOT, capture_output=True, check=True,
     ).stdout.decode("utf-8")
+    return packed(ROOT, sorted(set(listed.split("\0")) - {""}))
+
+
+def job_archive(run_id: str) -> str:
+    folder = ROOT / "runs" / run_id / "job"
+    return packed(folder, sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()))
+
+
+def packed(folder: Path, names: list[str]) -> str:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:xz") as tar:
-        for name in sorted(set(listed.split("\0")) - {""}):
+        for name in names:
             info = tarfile.TarInfo(name)
-            data = (ROOT / name).read_bytes()
+            data = (folder / name).read_bytes()
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def push(job: str, spec: dict) -> None:
+def source_fingerprint() -> str:
+    """The same value as `source_fingerprint` in crates/zerograd/src/job.rs."""
+    files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock"]
+    files += [p for d in ("crates", "vendor") for p in (ROOT / d).rglob("*") if p.is_file()]
+    lines = ""
+    for name, path in sorted((p.relative_to(ROOT).as_posix(), p) for p in files):
+        data = path.read_bytes().replace(b"\r\n", b"\n")
+        lines += f"{name} sha256:{hashlib.sha256(data).hexdigest()}\n"
+    return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+
+
+def check_programs(run_id: str) -> None:
+    """Refuses to spend GPU time if Kaggle's programs are from other source code. run.py checks again."""
+    wanted = json.loads((ROOT / "runs" / run_id / "job" / "spec.json").read_text(encoding="utf-8"))["source"]
+    with tempfile.TemporaryDirectory() as tmp:
+        kaggle("kernels", "output", f"{user()}/zerograd-build-rust", "-p", tmp, "-o", "--file-pattern", r"results\.json")
+        found = [json.loads(p.read_text()).get("source") for p in Path(tmp).rglob("results.json")]
+    if found != [wanted]:
+        sys.exit(f"Kaggle's programs were built from source {found}, but this job needs {wanted}.\nBuild them again: python kaggle/job.py push build-rust")
+
+
+def push(job: str, spec: dict, run_id: str | None = None) -> None:
     script = (HERE / "common.py").read_text(encoding="utf-8")
     if spec.get("source"):
         script += f'\nSOURCE = "{source_archive()}"\n'
+    if run_id:
+        check_programs(run_id)
+        script += f'\nJOB = "{job_archive(run_id)}"\n'
     script += "\n" + (HERE / job / "run.py").read_text(encoding="utf-8")
+    if len(script) > MAX_SCRIPT:
+        sys.exit(f"the job's script has {len(script)} characters; Kaggle takes at most {MAX_SCRIPT}")
 
     who = user()
     folder = OUT / "jobs" / job
@@ -97,9 +141,13 @@ def push(job: str, spec: dict) -> None:
     print(kaggle(*args).strip())
 
 
+def status_of(ref: str) -> str:
+    return kaggle("kernels", "status", ref).strip().splitlines()[-1]
+
+
 def wait(ref: str) -> None:
     while True:
-        status = kaggle("kernels", "status", ref).strip().splitlines()[-1]
+        status = status_of(ref)
         if not re.search("RUNNING|QUEUED|NEW_SCRIPT", status):
             print(status)
             sys.exit(0 if "COMPLETE" in status else 1)
@@ -117,21 +165,32 @@ def log(ref: str) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) < 3 or sys.argv[1] not in ("push", "wait", "log", "fetch"):
+    if sys.argv[1:] == ["source"]:
+        return print(source_fingerprint())
+    if len(sys.argv) < 3 or sys.argv[1] not in ("push", "wait", "status", "log", "fetch"):
         sys.exit(__doc__)
-    command, job = sys.argv[1], sys.argv[2]
+    command, job, more = sys.argv[1], sys.argv[2], sys.argv[3:]
     spec = json.loads((HERE / job / "job.json").read_text(encoding="utf-8"))
+    run_id = None
+    if job == "run":
+        run_id = more.pop(0) if more else sys.exit(__doc__)
+        made = json.loads((ROOT / "runs" / run_id / "job" / "spec.json").read_text(encoding="utf-8"))
+        # Half an hour for downloads and conversion, half an hour to spare.
+        spec |= {"slug": f"zerograd-{run_id}", "timeout": 60 * (made["max_minutes"] + 60)}
     if command == "push":
-        return push(job, spec)
+        return push(job, spec, run_id)
     ref = f"{user()}/{spec['slug']}"
     if command == "wait":
         wait(ref)
+    elif command == "status":
+        print(status_of(ref))
     elif command == "log":
         log(ref)
     else:
-        args = ["kernels", "output", ref, "-p", str(OUT / job), "-o"]
-        if len(sys.argv) > 3:
-            args += ["--file-pattern", sys.argv[3]]
+        folder = more.pop(0) if run_id and more else str(OUT / (run_id or job))
+        args = ["kernels", "output", ref, "-p", folder, "-o"]
+        if more:
+            args += ["--file-pattern", more[0]]
         print(kaggle(*args).strip()[-500:])
 
 

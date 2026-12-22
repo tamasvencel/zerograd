@@ -358,19 +358,7 @@ pub fn generate_all(
     })
 }
 
-/// What a run record says about the settings: everything that is sent, except
-/// the prompt and the seed, which differ per answer.
-fn recorded_settings(s: &Settings, parallel: u32) -> serde_json::Value {
-    let mut all = request_body("", s, 0);
-    let map = all.as_object_mut().unwrap();
-    map.remove("prompt");
-    map.remove("seed");
-    map.insert("samples".into(), s.samples.into());
-    map.insert("parallel".into(), parallel.into());
-    all
-}
-
-/// What to run, apart from the sampling settings.
+/// Everything that decides what a run's answers will be.
 pub struct Job {
     pub release: Fingerprint,
     pub format: Format,
@@ -380,35 +368,72 @@ pub struct Job {
     pub problems: Fingerprint,
 }
 
+impl Job {
+    /// What the run record says about the settings: everything that is sent,
+    /// except the prompt and the seed, which differ per answer.
+    pub fn recorded_settings(&self) -> serde_json::Value {
+        let mut all = request_body("", &self.settings, 0);
+        let map = all.as_object_mut().unwrap();
+        map.remove("prompt");
+        map.remove("seed");
+        map.insert("samples".into(), self.settings.samples.into());
+        map.insert("parallel".into(), self.parallel.into());
+        all
+    }
+}
+
 /// Makes a new run, or reopens run `resume` if it was started with exactly the same job.
 pub fn open_run(ctx: &Context, job: &Job, resume: Option<&str>) -> anyhow::Result<(RunRecord, PathBuf)> {
-    let settings = recorded_settings(&job.settings, job.parallel);
+    let settings = job.recorded_settings();
     let inputs = BTreeMap::from([("problems".to_string(), job.problems.clone())]);
     let Some(id) = resume else {
         return crate::run::create(ctx, "generate", &job.release, job.format, settings, inputs);
     };
-    let (record, dir) = crate::run::load(ctx, id)?;
-    ensure!(record.kind == "generate", "{id} is a {} run", record.kind);
-    ensure!(record.release == job.release, "{id} ran another model: {}", record.release.short());
-    ensure!(record.format == job.format, "{id} used format {}", record.format);
-    ensure!(record.llama_cpp == crate::gguf::LLAMA_COMMIT, "{id} used another llama.cpp version");
-    ensure!(record.inputs == inputs, "{id} used another problems file");
-    ensure!(record.settings == settings, "{id} has other settings: {}", record.settings);
-    if let Some(expected) = record.outputs.get("answers.jsonl") {
-        ensure!(*expected == Fingerprint::of_file(&dir.join("answers.jsonl"))?, "{id}: answers.jsonl was changed");
-    }
+    let (record, dir) = crate::run::find_same(ctx, id, "generate", &job.release, job.format, &settings, &inputs)?;
     Ok((crate::run::reopen(&dir, record)?, dir))
 }
 
-pub struct Options<'a> {
-    pub problems_file: &'a Path,
+pub struct Options {
+    pub problems_file: PathBuf,
     pub settings: Settings,
     pub parallel: u32,
     pub format: Format,
     /// One server per GPU; empty means one on the CPU.
     pub gpus: Vec<u32>,
     pub max_time: Option<Duration>,
-    pub resume: Option<&'a str>,
+    pub resume: Option<String>,
+}
+
+/// A checked request, before anything has run.
+pub struct Plan {
+    pub problems: Vec<Problem>,
+    /// The problems file's text.
+    pub content: String,
+    pub job: Job,
+    /// Tokens to set aside per answer, question included.
+    pub context: u32,
+}
+
+/// Checks everything that can be checked without running the model.
+pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
+    let s = &o.settings;
+    ensure!(s.samples > 0 && s.max_tokens > 0 && o.parallel > 0, "samples, max-tokens and parallel must be at least 1");
+    ensure!(s.temperature >= 0.0 && s.temperature.is_finite(), "bad temperature {}", s.temperature);
+    let file = o.problems_file.display().to_string();
+    let content = std::fs::read_to_string(&o.problems_file).with_context(|| format!("reading {file}"))?;
+    let problems = parse_problems(&content).context(file)?;
+    // A token is at least one byte, so this always leaves room for the full answer.
+    let longest = problems.iter().map(|p| render(&p.question).len()).max().unwrap_or(0) as u32;
+    let context = (longest + s.max_tokens.min(MAX_CONTEXT) + 1).next_multiple_of(256);
+    ensure!(context <= MAX_CONTEXT, "question and answer together can be at most {MAX_CONTEXT} tokens");
+    let job = Job {
+        release: crate::release::full_id(ctx, id)?,
+        format: o.format,
+        settings: s.clone(),
+        parallel: o.parallel,
+        problems: Fingerprint::of_bytes(content.as_bytes()),
+    };
+    Ok(Plan { problems, content, job, context })
 }
 
 /// The whole `generate` command. `reserve` gets the number of answers to
@@ -419,19 +444,9 @@ pub fn generate(
     o: &Options,
     reserve: &mut dyn FnMut(usize) -> anyhow::Result<()>,
 ) -> anyhow::Result<(RunRecord, Outcome)> {
-    let (s, begun) = (&o.settings, Instant::now());
-    ensure!(s.samples > 0 && s.max_tokens > 0 && o.parallel > 0, "samples, max-tokens and parallel must be at least 1");
-    ensure!(s.temperature >= 0.0 && s.temperature.is_finite(), "bad temperature {}", s.temperature);
-    let content =
-        std::fs::read_to_string(o.problems_file).with_context(|| format!("reading {}", o.problems_file.display()))?;
-    let problems = parse_problems(&content).with_context(|| o.problems_file.display().to_string())?;
-    // A token is at least one byte, so this always leaves room for the full answer.
-    let longest = problems.iter().map(|p| render(&p.question).len()).max().unwrap_or(0) as u32;
-    let context = (longest + s.max_tokens.min(MAX_CONTEXT) + 1).next_multiple_of(256);
-    ensure!(context <= MAX_CONTEXT, "question and answer together can be at most {MAX_CONTEXT} tokens");
-
+    let begun = Instant::now();
+    let Plan { problems, job, context, .. } = plan(ctx, id, o)?;
     let program = crate::server::program(&ctx.root)?;
-    let release = if id == "base" { ctx.base.id.clone() } else { crate::release::load_release(ctx, id)?.0.id };
     let gguf = crate::gguf::ensure(ctx, id, o.format)?;
     let gpus = if o.gpus.is_empty() { vec![None] } else { o.gpus.iter().copied().map(Some).collect() };
     let servers = gpus
@@ -440,20 +455,12 @@ pub fn generate(
         .collect::<anyhow::Result<Vec<_>>>()?;
     let urls: Vec<String> = servers.iter().map(|s| s.url().to_string()).collect();
 
-    let job = Job {
-        release,
-        format: o.format,
-        settings: s.clone(),
-        parallel: o.parallel,
-        problems: Fingerprint::of_bytes(content.as_bytes()),
-    };
-    // Checked before reserving, so a refused resume costs nothing.
-    let total = problems.len() * s.samples as usize;
-    let (record, dir) = match o.resume {
-        Some(_) => {
-            let (record, dir) = open_run(ctx, &job, o.resume)?;
-            let left = total.saturating_sub(load_answers(&dir.join("answers.jsonl"))?.len());
-            reserve(left)?;
+    // A resume is checked before reserving, so a refused one costs nothing.
+    let total = problems.len() * o.settings.samples as usize;
+    let (record, dir) = match &o.resume {
+        Some(run) => {
+            let (record, dir) = open_run(ctx, &job, Some(run))?;
+            reserve(total.saturating_sub(load_answers(&dir.join("answers.jsonl"))?.len()))?;
             (record, dir)
         }
         None => {
@@ -463,7 +470,7 @@ pub fn generate(
     };
     let deadline = o.max_time.map(|t| begun + t);
     let path = dir.join("answers.jsonl");
-    let outcome = generate_all(&urls, o.parallel, &problems, s, &path, deadline, &|| Box::new(NeverCut))
+    let outcome = generate_all(&urls, o.parallel, &problems, &o.settings, &path, deadline, &|| Box::new(NeverCut))
         .map_err(|e| anyhow!("run {}: {e:#}", record.id))?;
     Ok((crate::run::finish(&dir, record)?, outcome))
 }

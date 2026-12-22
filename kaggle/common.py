@@ -3,6 +3,8 @@ import base64, hashlib, io, json, os, pathlib, shutil, subprocess, sys, tarfile,
 from concurrent.futures import ThreadPoolExecutor
 
 LLAMA_COMMIT = "1c2adc75f619d05efc5d49ce08eaaa96272ebfa2"  # the version llama-cpp-sys-4 0.12.0 bundles
+MODEL, REVISION = "Qwen/Qwen3.5-0.8B", "2fc06364715b967f1860aea9cf38778875588b17"
+CONVERTER_NEEDS = "transformers==4.57.6 sentencepiece"  # what llama.cpp's converter imports
 CUDA = "/usr/local/cuda-13.0"  # the version Kaggle's GPU machines ship
 WORK = pathlib.Path("/kaggle/working")  # whatever is left here becomes the job's output
 TMP = pathlib.Path("/tmp/zerograd")

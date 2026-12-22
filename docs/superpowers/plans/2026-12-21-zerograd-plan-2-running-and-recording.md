@@ -342,7 +342,7 @@ Decisions:
 - `--max-minutes` must stay an hour below Kaggle's session limit; check the current limit when implementing. Longer work is a second job with `--resume`.
 - Inputs above 700 KB are refused for now, because the job script carries them. Plan 4 adds a dataset for full benchmarks.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -352,10 +352,22 @@ Decisions:
 | `author_can_make_but_not_push` | `job make`: practice used + 1; `job push`: exit 1 |
 | `fetch_refuses_changed_outputs` | one byte differs: `Err` naming the file, and `runs/<run-id>` is untouched |
 
-- [ ] **Step 2:** Run `cargo test --test job`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test`. Push the new `build-rust` (about an hour on a CPU machine, no GPU hours). Then make, push and fetch one small `generate` job (8 questions of our own, `--max-tokens 2000`, F16) and one small `record` job (the 20 reference prompts, F32). Expected: both come back complete, and the recorded means are within 2e-3 of the laptop's.
+- [x] **Step 2:** Run `cargo test --test job`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test`. Push the new `build-rust` (about an hour on a CPU machine, no GPU hours). Then make, push and fetch one small `generate` job (8 questions of our own, `--max-tokens 2000`, F16) and one small `record` job (the 20 reference prompts, F32). Expected: both come back complete, and the recorded means are within 2e-3 of the laptop's.
 - [ ] **Commit** (owner): `send generation and recording runs to Kaggle from zerograd`
+
+> **Result (2026-12-22):** done. 113 ordinary tests (8 new; they also pass on Kaggle) and 5 real-model tests pass. The build took 48 minutes on a CPU machine, and all laptop-vs-Kaggle fingerprints are the same. Both GPU jobs ran on the base model and came back complete:
+> - `generate`: 8 questions, F16, 4 parallel on each T4: 6 finished, 2 hit the 2,000-token limit.
+> - `record`: the 20 reference prompts, F32, all layers and points. Against the laptop, the worst relative error of any mean is 2.3e-4 (tolerance 2e-3), with the same positions sampled.
+> - Together they used 0.09 GPU hours, mostly for getting ready.
+>
+> Decisions made here:
+> - `job make` creates the run folder on the laptop and Kaggle fills it in (`generate --resume`, `record --run`), so the run id is the same everywhere.
+> - `--max-minutes` belongs to `job make` and can be at most 480. Kaggle's current session limit couldn't be confirmed (sources say 12 hours, some 9). It stops `generate`; a `record` job is only stopped by Kaggle, an hour later.
+> - Line endings don't count in the source fingerprint. Any other change in `crates/` or `vendor/`, tests included, needs a new `build-rust` before the next job. `job push` checks this before any GPU time is used.
+> - `build-rust` no longer builds the spike, so `gpu-check` can't be run again as it is.
+> - A release edited on top of others was only tested without Kaggle; both real jobs ran the base.
 
 ---
 

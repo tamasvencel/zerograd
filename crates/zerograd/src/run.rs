@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context as _};
+use anyhow::{bail, ensure, Context as _};
 use serde::{Deserialize, Serialize};
 
 use crate::context::Context;
@@ -101,6 +101,29 @@ pub fn finish(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
     record.finished = Some(now());
     write_record(dir, &record)?;
     Ok(record)
+}
+
+/// Loads run `id`, and refuses it unless it was started with exactly these settings.
+pub fn find_same(
+    ctx: &Context,
+    id: &str,
+    kind: &str,
+    release: &Fingerprint,
+    format: Format,
+    settings: &serde_json::Value,
+    inputs: &BTreeMap<String, Fingerprint>,
+) -> anyhow::Result<(RunRecord, PathBuf)> {
+    let (r, dir) = load(ctx, id)?;
+    ensure!(r.kind == kind, "{id} is a {} run", r.kind);
+    ensure!(r.release == *release, "{id} ran another model: {}", r.release.short());
+    ensure!(r.format == format, "{id} used format {}", r.format);
+    ensure!(r.llama_cpp == LLAMA_COMMIT, "{id} used another llama.cpp version");
+    ensure!(r.inputs == *inputs, "{id} used another input file");
+    ensure!(r.settings == *settings, "{id} has other settings: {}", r.settings);
+    for (name, expected) in &r.outputs {
+        ensure!(Fingerprint::of_file(&dir.join(name))? == *expected, "{id}: {name} was changed");
+    }
+    Ok((r, dir))
 }
 
 /// Marks a finished run as running again, so more can be added to it.

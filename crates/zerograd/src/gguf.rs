@@ -131,13 +131,18 @@ fn check_built(built: &Path, files: &BTreeMap<String, Fingerprint>) -> anyhow::R
     Ok(())
 }
 
-/// Runs llama.cpp's converter.
-fn convert(root: &Path, model: &Path, out: &Path, format: Format) -> anyhow::Result<()> {
-    let python = match std::env::var_os("ZEROGRAD_PYTHON") {
+/// The Python that has the converter's packages: `$ZEROGRAD_PYTHON`, or the one in tools/.venv.
+pub fn python(root: &Path) -> PathBuf {
+    match std::env::var_os("ZEROGRAD_PYTHON") {
         Some(p) => PathBuf::from(p),
         None if cfg!(windows) => root.join("tools/.venv/Scripts/python.exe"),
         None => root.join("tools/.venv/bin/python"),
-    };
+    }
+}
+
+/// Runs llama.cpp's converter.
+fn convert(root: &Path, model: &Path, out: &Path, format: Format) -> anyhow::Result<()> {
+    let python = python(root);
     let script = root.join("third_party/llama.cpp/convert_hf_to_gguf.py");
     eprintln!("converting {} to {format}...", model.display());
     let result = Command::new(&python)

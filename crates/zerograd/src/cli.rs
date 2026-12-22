@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::bail;
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use crate::author;
 use crate::context::Context;
@@ -73,54 +73,17 @@ enum Command {
         reference: PathBuf,
     },
     /// Read texts through the model and record averages of its internal values per label.
-    Record {
-        /// A release, or `base`.
-        id: String,
-        /// One JSON object per line: id, text or ids, label, and optional spans.
-        #[arg(long)]
-        texts: PathBuf,
-        #[arg(long, default_value = "0-23")]
-        layers: String,
-        #[arg(long, default_value = "residual,mlp_out,neurons")]
-        points: String,
-        /// Residual rows to keep per label.
-        #[arg(long, default_value_t = 256)]
-        sample: usize,
-        #[arg(long, default_value_t = 1)]
-        seed: u64,
-    },
+    Record(RecordArgs),
     /// Let the model answer problems. Prints counts, never the answers.
     ///
     /// Every answer has its own fixed seed. Even so, the same seed can give a
     /// different text when several answers run in parallel, because computing
     /// them together changes the rounding.
-    Generate {
-        /// A release, or `base`.
-        id: String,
-        /// One JSON object per line: id and question.
-        #[arg(long)]
-        problems: PathBuf,
-        /// Answers per problem.
-        #[arg(long, default_value_t = 1)]
-        samples: u32,
-        #[arg(long, default_value_t = 32768)]
-        max_tokens: u32,
-        #[arg(long, default_value_t = 0.6)]
-        temperature: f64,
-        /// Answers at the same time, on each GPU.
-        #[arg(long, default_value_t = 2)]
-        parallel: u32,
-        #[arg(long, value_enum, default_value = "f32")]
-        format: crate::gguf::Format,
-        /// GPUs to use, for example 0,1. Without it, the CPU.
-        #[arg(long, value_delimiter = ',')]
-        gpus: Vec<u32>,
-        /// Stop after this many minutes; --resume can finish the rest later.
-        #[arg(long)]
-        max_minutes: Option<u32>,
-        /// Go on with an earlier run. Needs the same model, problems and settings.
-        #[arg(long)]
-        resume: Option<String>,
+    Generate(GenerateArgs),
+    /// Run on Kaggle's GPUs.
+    Job {
+        #[command(subcommand)]
+        action: JobAction,
     },
     /// Work with runs.
     Run {
@@ -137,6 +100,113 @@ enum Command {
         #[command(subcommand)]
         action: ReleaseAction,
     },
+}
+
+#[derive(Args)]
+struct RecordArgs {
+    /// A release, or `base`.
+    id: String,
+    /// One JSON object per line: id, text or ids, label, and optional spans.
+    #[arg(long)]
+    texts: PathBuf,
+    #[arg(long, default_value = "0-23")]
+    layers: String,
+    #[arg(long, default_value = "residual,mlp_out,neurons")]
+    points: String,
+    /// Residual rows to keep per label.
+    #[arg(long, default_value_t = 256)]
+    sample: usize,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// Used on Kaggle: fill the run that `job make` made.
+    #[arg(long, hide = true)]
+    run: Option<String>,
+}
+
+impl RecordArgs {
+    fn options(&self, root: &Path) -> anyhow::Result<crate::record::Options> {
+        let layers = crate::record::parse_layers(&self.layers)?;
+        let mut points = Vec::new();
+        for name in self.points.split(',') {
+            let point = crate::engine::Point::from_name(name.trim())?;
+            points.extend(layers.iter().map(|&l| (point, l)));
+        }
+        let texts_file = root.join(&self.texts);
+        Ok(crate::record::Options { texts_file, points, sample: self.sample, seed: self.seed, run: self.run.clone() })
+    }
+}
+
+#[derive(Args)]
+struct GenerateArgs {
+    /// A release, or `base`.
+    id: String,
+    /// One JSON object per line: id and question.
+    #[arg(long)]
+    problems: PathBuf,
+    /// Answers per problem.
+    #[arg(long, default_value_t = 1)]
+    samples: u32,
+    #[arg(long, default_value_t = 32768)]
+    max_tokens: u32,
+    #[arg(long, default_value_t = 0.6)]
+    temperature: f64,
+    /// Answers at the same time, on each GPU.
+    #[arg(long, default_value_t = 2)]
+    parallel: u32,
+    #[arg(long, value_enum, default_value = "f32")]
+    format: crate::gguf::Format,
+    /// GPUs to use, for example 0,1. Without it, the CPU.
+    #[arg(long, value_delimiter = ',')]
+    gpus: Vec<u32>,
+    /// Stop after this many minutes; --resume can finish the rest later.
+    #[arg(long)]
+    max_minutes: Option<u32>,
+    /// Go on with an earlier run. Needs the same model, problems and settings.
+    #[arg(long)]
+    resume: Option<String>,
+}
+
+impl GenerateArgs {
+    fn options(&self, root: &Path) -> crate::generate::Options {
+        crate::generate::Options {
+            problems_file: root.join(&self.problems),
+            settings: crate::generate::Settings {
+                samples: self.samples,
+                max_tokens: self.max_tokens,
+                temperature: self.temperature,
+                ..Default::default()
+            },
+            parallel: self.parallel,
+            format: self.format,
+            gpus: self.gpus.clone(),
+            max_time: self.max_minutes.map(|m| std::time::Duration::from_secs(60 * u64::from(m))),
+            resume: self.resume.clone(),
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum JobAction {
+    /// Prepare a run for Kaggle: `job make [--max-minutes M] generate|record <arguments>`.
+    Make {
+        /// Stop generating after this many minutes. --resume can finish the rest in another job.
+        #[arg(long, default_value_t = 120)]
+        max_minutes: u32,
+        #[command(subcommand)]
+        work: JobWork,
+    },
+    /// Send a prepared run to Kaggle (owner only).
+    Push { run: String },
+    /// Ask Kaggle how the job is doing.
+    Status { run: String },
+    /// Download a finished job's results into its run folder (owner only).
+    Fetch { run: String },
+}
+
+#[derive(Subcommand)]
+enum JobWork {
+    Generate(GenerateArgs),
+    Record(RecordArgs),
 }
 
 #[derive(Subcommand)]
@@ -187,8 +257,12 @@ impl Command {
             Command::Build { out: Some(out), .. } => vec![out],
             Command::Import { folder, .. } => vec![folder],
             Command::Refcheck { reference, .. } => vec![reference],
-            Command::Record { texts, .. } => vec![texts],
-            Command::Generate { problems, .. } => vec![problems],
+            Command::Record(a) | Command::Job { action: JobAction::Make { work: JobWork::Record(a), .. } } => {
+                vec![&a.texts]
+            }
+            Command::Generate(a) | Command::Job { action: JobAction::Make { work: JobWork::Generate(a), .. } } => {
+                vec![&a.problems]
+            }
             Command::Base { action: BaseAction::Init { dir } } => vec![dir],
             Command::Author { action: AuthorAction::Start { knows: Some(file) } } => vec![file],
             _ => Vec::new(),
@@ -200,6 +274,7 @@ impl Command {
         match self {
             Command::Base { action: BaseAction::Init { .. } } | Command::Import { .. } => true,
             Command::Author { action } => !matches!(action, AuthorAction::Status),
+            Command::Job { action } => matches!(action, JobAction::Push { .. } | JobAction::Fetch { .. }),
             _ => false,
         }
     }
@@ -222,7 +297,7 @@ pub fn run(root: &Path, args: &[String], out: &mut Vec<u8>) -> i32 {
                     inputs.insert(path.display().to_string(), fp);
                 }
             }
-            match guarded(root, cli.command, out) {
+            match guarded(root, cli.command, args, out) {
                 Ok(()) => 0,
                 Err(e) => {
                     let _ = writeln!(out, "{e:#}");
@@ -244,14 +319,14 @@ pub fn run(root: &Path, args: &[String], out: &mut Vec<u8>) -> i32 {
 }
 
 /// Checks the author-mode rules, then runs the command.
-fn guarded(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<()> {
+fn guarded(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) -> anyhow::Result<()> {
     if author::is_on(root) && command.owner_only() {
         bail!("author mode is on, and this command belongs to the owner");
     }
     for path in command.paths() {
         author::check_path(root, path)?;
     }
-    execute(root, command, out)
+    execute(root, command, args, out)
 }
 
 /// Edit errors as `<file>:<line>: <message>` lines.
@@ -265,7 +340,8 @@ fn edit_errors(edit: &Path, errors: &[EditError]) -> anyhow::Error {
     anyhow::Error::msg(text)
 }
 
-fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<()> {
+/// `args` is the command line as typed, for the log.
+fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) -> anyhow::Result<()> {
     match command {
         Command::Base { action: BaseAction::Init { dir } } => {
             let base = crate::base::init_base(root, &root.join(dir))?;
@@ -355,24 +431,11 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
             writeln!(out, "largest relative error:   {:.1e}", layers().map(|l| l.2).fold(0.0, f64::max))?;
         }
         #[cfg(not(feature = "engine"))]
-        Command::Record { .. } => bail!("this zerograd was built without the engine; use build-engine.cmd"),
+        Command::Record(_) => bail!("this zerograd was built without the engine; use build-engine.cmd"),
         #[cfg(feature = "engine")]
-        Command::Record { id, texts, layers, points, sample, seed } => {
+        Command::Record(a) => {
             let ctx = Context::open(root)?;
-            let layers = crate::record::parse_layers(&layers)?;
-            let mut capture = Vec::new();
-            for name in points.split(',') {
-                let point = crate::engine::Point::from_name(name.trim())?;
-                capture.extend(layers.iter().map(|&l| (point, l)));
-            }
-            let args = [
-                "record", &id, "--texts", &texts.display().to_string(), "--points", &points,
-                "--sample", &sample.to_string(), "--seed", &seed.to_string(),
-            ]
-            .map(String::from);
-            let r = crate::record::record(&ctx, &id, &root.join(&texts), capture, sample, seed, &mut |n| {
-                author::reserve(root, 0, n, &args)
-            })?;
+            let r = crate::record::record(&ctx, &a.id, &a.options(root)?, &mut |n| author::reserve(root, 0, n, args))?;
             writeln!(out, "run:    {}", r.run.id)?;
             writeln!(out, "texts:  {}", r.texts)?;
             writeln!(out, "tokens: {}", r.tokens)?;
@@ -380,27 +443,11 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
                 writeln!(out, "label {label}: {n} positions")?;
             }
         }
-        Command::Generate { id, problems, samples, max_tokens, temperature, parallel, format, gpus, max_minutes, resume } => {
-            use crate::generate::{generate, Options, Settings, Stop};
+        Command::Generate(a) => {
+            use crate::generate::Stop;
             let ctx = Context::open(root)?;
-            let mut args = vec![
-                "generate".to_string(), id.clone(), "--problems".into(), problems.display().to_string(),
-                "--samples".into(), samples.to_string(), "--max-tokens".into(), max_tokens.to_string(),
-                "--temperature".into(), temperature.to_string(),
-            ];
-            if let Some(run) = &resume {
-                args.extend(["--resume".to_string(), run.clone()]);
-            }
-            let options = Options {
-                problems_file: &root.join(&problems),
-                settings: Settings { samples, max_tokens, temperature, ..Settings::default() },
-                parallel,
-                format,
-                gpus,
-                max_time: max_minutes.map(|m| std::time::Duration::from_secs(60 * u64::from(m))),
-                resume: resume.as_deref(),
-            };
-            let (run, o) = generate(&ctx, &id, &options, &mut |n| author::reserve(root, n, 0, &args))?;
+            let (run, o) =
+                crate::generate::generate(&ctx, &a.id, &a.options(root), &mut |n| author::reserve(root, n, 0, args))?;
             let count = |stop: Stop| o.answers.iter().filter(|a| a.stop == stop).count();
             let tokens: usize = o.answers.iter().map(|a| a.tokens.len()).sum();
             writeln!(out, "run:            {}", run.id)?;
@@ -416,6 +463,30 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
             if !o.errors.is_empty() {
                 bail!("{} requests failed:\n{}", o.errors.len(), o.errors.join("\n"));
             }
+        }
+        Command::Job { action: JobAction::Make { max_minutes, work } } => {
+            use crate::job::Work;
+            let ctx = Context::open(root)?;
+            let (id, work) = match work {
+                JobWork::Generate(a) => (a.id.clone(), Work::Generate(a.options(root))),
+                JobWork::Record(a) => {
+                    (a.id.clone(), Work::Record { options: a.options(root)?, layers: a.layers, points: a.points })
+                }
+            };
+            let spec = crate::job::make(&ctx, &id, work, max_minutes, &mut |answers, texts| {
+                author::reserve(root, answers, texts, args)
+            })?;
+            writeln!(out, "run:  {}", spec.run_id)?;
+            writeln!(out, "send: zerograd job push {}", spec.run_id)?;
+        }
+        Command::Job { action: JobAction::Push { run } } => {
+            writeln!(out, "{}", crate::job::push(&Context::open(root)?, &run)?)?;
+        }
+        Command::Job { action: JobAction::Status { run } } => {
+            writeln!(out, "{}", crate::job::status(&Context::open(root)?, &run)?)?;
+        }
+        Command::Job { action: JobAction::Fetch { run } } => {
+            write!(out, "{}", crate::job::fetch(&Context::open(root)?, &run)?)?;
         }
         Command::Run { action: RunAction::Show { id } } => {
             let ctx = Context::open(root)?;

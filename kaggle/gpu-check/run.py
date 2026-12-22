@@ -1,3 +1,6 @@
+# Done on 2026-12-21; kept as the record behind spikes/s2-kaggle/RESULT.md. To run it
+# again, build-rust must be the version of that day, which also built `compare`.
+#
 # Runs on 2 x T4. Uses the programs and GGUFs of the two build jobs, and the
 # reference numbers for the edited model (reference/s4, from zerograd-reference).
 #   GPU 0: speed at 1-32 parallel answers, then the stop test, then the comparison

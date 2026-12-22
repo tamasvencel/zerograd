@@ -116,6 +116,14 @@ pub fn load_release(ctx: &Context, id: &str) -> anyhow::Result<(Release, Patch)>
     Ok((r, patch))
 }
 
+/// The full id of a release given in short, or of `base`.
+pub fn full_id(ctx: &Context, id: &str) -> anyhow::Result<Fingerprint> {
+    if id == "base" {
+        return Ok(ctx.base.id.clone());
+    }
+    Ok(load_release(ctx, id)?.0.id)
+}
+
 /// The patches from the base to this release, oldest first.
 pub fn chain(ctx: &Context, id: &Fingerprint) -> anyhow::Result<Vec<Patch>> {
     let mut patches = Vec::new();

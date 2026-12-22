@@ -8,14 +8,16 @@
 //! A position gets its span's label if a span covers it, otherwise the text's.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context as _};
 use safetensors::tensor::TensorView;
 use safetensors::Dtype;
 use serde::Deserialize;
 
+use crate::context::Context;
 use crate::engine::Point;
+use crate::fingerprint::Fingerprint;
 
 /// Running totals for one label, point and layer.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -300,17 +302,49 @@ impl Recorder {
     }
 }
 
+pub struct Options {
+    pub texts_file: PathBuf,
+    pub points: Vec<(Point, u32)>,
+    pub sample: usize,
+    pub seed: u64,
+    /// Fill this run, made by `job make`, instead of making a new one.
+    pub run: Option<String>,
+}
+
+/// A checked request, before anything has run.
+pub struct Plan {
+    pub texts: Vec<TextInput>,
+    /// The texts file's text.
+    pub content: String,
+    pub release: Fingerprint,
+    /// What the run record says.
+    pub settings: serde_json::Value,
+}
+
+/// Checks everything that can be checked without the model.
+pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
+    ensure!(!o.points.is_empty(), "nothing to record");
+    let file = o.texts_file.display().to_string();
+    let content = std::fs::read_to_string(&o.texts_file).with_context(|| format!("reading {file}"))?;
+    let texts = parse_texts(&content).context(file)?;
+    let layers: BTreeSet<u32> = o.points.iter().map(|p| p.1).collect();
+    let names: BTreeSet<&str> = o.points.iter().map(|p| p.0.name()).collect();
+    let settings = serde_json::json!({
+        "layers": layers, "points": names, "sample": o.sample, "seed": o.seed, "texts": texts.len(),
+    });
+    Ok(Plan { texts, content, release: crate::release::full_id(ctx, id)?, settings })
+}
+
 #[cfg(feature = "engine")]
 pub use with_engine::*;
 
 #[cfg(feature = "engine")]
 mod with_engine {
     use std::collections::BTreeMap;
-    use std::path::Path;
 
     use anyhow::{ensure, Context as _};
 
-    use super::{parse_texts, Content, Recorder, TextInput};
+    use super::{plan, Content, Options, Recorder, TextInput};
     use crate::context::Context;
     use crate::engine::{Engine, Point};
     use crate::fingerprint::Fingerprint;
@@ -366,33 +400,28 @@ mod with_engine {
     pub fn record(
         ctx: &Context,
         id: &str,
-        texts_file: &Path,
-        points: Vec<(Point, u32)>,
-        sample: usize,
-        seed: u64,
+        o: &Options,
         reserve: &mut dyn FnMut(usize) -> anyhow::Result<()>,
     ) -> anyhow::Result<Recording> {
-        ensure!(!points.is_empty(), "nothing to record");
-        let content = std::fs::read_to_string(texts_file).with_context(|| format!("reading {}", texts_file.display()))?;
-        let inputs = parse_texts(&content).with_context(|| texts_file.display().to_string())?;
-        let release = if id == "base" { ctx.base.id.clone() } else { crate::release::load_release(ctx, id)?.0.id };
+        let plan = plan(ctx, id, o)?;
+        let files = BTreeMap::from([("texts".to_string(), Fingerprint::of_bytes(plan.content.as_bytes()))]);
+        let made = match &o.run {
+            None => None,
+            Some(run) => {
+                let made = crate::run::find_same(ctx, run, "record", &plan.release, Format::F32, &plan.settings, &files)?;
+                ensure!(made.0.finished.is_none(), "{run} is already finished");
+                Some(made)
+            }
+        };
         let engine = Engine::load(&crate::gguf::ensure(ctx, id, Format::F32)?)?;
-        let texts = prepare(&engine, &inputs).with_context(|| texts_file.display().to_string())?;
+        let texts = prepare(&engine, &plan.texts).with_context(|| o.texts_file.display().to_string())?;
         reserve(texts.len())?;
+        let (run, dir) = match made {
+            Some(made) => made,
+            None => crate::run::create(ctx, "record", &plan.release, Format::F32, plan.settings, files)?,
+        };
 
-        let mut layers: Vec<u32> = points.iter().map(|p| p.1).collect();
-        layers.sort();
-        layers.dedup();
-        let mut names: Vec<&str> = points.iter().map(|p| p.0.name()).collect();
-        names.sort();
-        names.dedup();
-        let settings = serde_json::json!({
-            "layers": layers, "points": names, "sample": sample, "seed": seed, "texts": texts.len(),
-        });
-        let files = BTreeMap::from([("texts".to_string(), Fingerprint::of_bytes(content.as_bytes()))]);
-        let (run, dir) = crate::run::create(ctx, "record", &release, Format::F32, settings, files)?;
-
-        let mut rec = Recorder::new(points, sample, seed);
+        let mut rec = Recorder::new(o.points.clone(), o.sample, o.seed);
         read_all(&engine, &texts, &mut rec)?;
         rec.save(&dir.join("record.safetensors"))?;
         Ok(Recording {

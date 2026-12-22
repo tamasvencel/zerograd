@@ -9,6 +9,7 @@ pub mod fingerprint;
 pub mod generate;
 pub mod gguf;
 pub mod import;
+pub mod job;
 pub mod log;
 pub mod measured;
 pub mod model;
