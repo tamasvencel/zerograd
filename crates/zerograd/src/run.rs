@@ -103,6 +103,14 @@ pub fn finish(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
     Ok(record)
 }
 
+/// Marks a finished run as running again, so more can be added to it.
+pub fn reopen(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
+    record.finished = None;
+    record.outputs.clear();
+    write_record(dir, &record)?;
+    Ok(record)
+}
+
 /// Reads a run's record.
 pub fn load(ctx: &Context, id: &str) -> anyhow::Result<(RunRecord, PathBuf)> {
     // The same rule as for measured vectors: a run id can't point outside runs/.

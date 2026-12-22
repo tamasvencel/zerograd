@@ -89,6 +89,39 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         seed: u64,
     },
+    /// Let the model answer problems. Prints counts, never the answers.
+    ///
+    /// Every answer has its own fixed seed. Even so, the same seed can give a
+    /// different text when several answers run in parallel, because computing
+    /// them together changes the rounding.
+    Generate {
+        /// A release, or `base`.
+        id: String,
+        /// One JSON object per line: id and question.
+        #[arg(long)]
+        problems: PathBuf,
+        /// Answers per problem.
+        #[arg(long, default_value_t = 1)]
+        samples: u32,
+        #[arg(long, default_value_t = 32768)]
+        max_tokens: u32,
+        #[arg(long, default_value_t = 0.6)]
+        temperature: f64,
+        /// Answers at the same time, on each GPU.
+        #[arg(long, default_value_t = 2)]
+        parallel: u32,
+        #[arg(long, value_enum, default_value = "f32")]
+        format: crate::gguf::Format,
+        /// GPUs to use, for example 0,1. Without it, the CPU.
+        #[arg(long, value_delimiter = ',')]
+        gpus: Vec<u32>,
+        /// Stop after this many minutes; --resume can finish the rest later.
+        #[arg(long)]
+        max_minutes: Option<u32>,
+        /// Go on with an earlier run. Needs the same model, problems and settings.
+        #[arg(long)]
+        resume: Option<String>,
+    },
     /// Work with runs.
     Run {
         #[command(subcommand)]
@@ -155,6 +188,7 @@ impl Command {
             Command::Import { folder, .. } => vec![folder],
             Command::Refcheck { reference, .. } => vec![reference],
             Command::Record { texts, .. } => vec![texts],
+            Command::Generate { problems, .. } => vec![problems],
             Command::Base { action: BaseAction::Init { dir } } => vec![dir],
             Command::Author { action: AuthorAction::Start { knows: Some(file) } } => vec![file],
             _ => Vec::new(),
@@ -344,6 +378,43 @@ fn execute(root: &Path, command: Command, out: &mut Vec<u8>) -> anyhow::Result<(
             writeln!(out, "tokens: {}", r.tokens)?;
             for (label, n) in &r.counts {
                 writeln!(out, "label {label}: {n} positions")?;
+            }
+        }
+        Command::Generate { id, problems, samples, max_tokens, temperature, parallel, format, gpus, max_minutes, resume } => {
+            use crate::generate::{generate, Options, Settings, Stop};
+            let ctx = Context::open(root)?;
+            let mut args = vec![
+                "generate".to_string(), id.clone(), "--problems".into(), problems.display().to_string(),
+                "--samples".into(), samples.to_string(), "--max-tokens".into(), max_tokens.to_string(),
+                "--temperature".into(), temperature.to_string(),
+            ];
+            if let Some(run) = &resume {
+                args.extend(["--resume".to_string(), run.clone()]);
+            }
+            let options = Options {
+                problems_file: &root.join(&problems),
+                settings: Settings { samples, max_tokens, temperature, ..Settings::default() },
+                parallel,
+                format,
+                gpus,
+                max_time: max_minutes.map(|m| std::time::Duration::from_secs(60 * u64::from(m))),
+                resume: resume.as_deref(),
+            };
+            let (run, o) = generate(&ctx, &id, &options, &mut |n| author::reserve(root, n, 0, &args))?;
+            let count = |stop: Stop| o.answers.iter().filter(|a| a.stop == stop).count();
+            let tokens: usize = o.answers.iter().map(|a| a.tokens.len()).sum();
+            writeln!(out, "run:            {}", run.id)?;
+            writeln!(out, "answers:        {}", o.answers.len())?;
+            writeln!(out, "finished:       {}", count(Stop::Finished))?;
+            writeln!(out, "hit the limit:  {}", count(Stop::Limit))?;
+            writeln!(out, "cut:            {}", count(Stop::Cut))?;
+            writeln!(out, "average length: {:.0} tokens", tokens as f64 / o.answers.len().max(1) as f64)?;
+            writeln!(out, "speed:          {:.1} tokens per second", o.new_tokens as f64 / o.seconds)?;
+            if o.missing > 0 {
+                writeln!(out, "missing:        {} (go on with --resume {})", o.missing, run.id)?;
+            }
+            if !o.errors.is_empty() {
+                bail!("{} requests failed:\n{}", o.errors.len(), o.errors.join("\n"));
             }
         }
         Command::Run { action: RunAction::Show { id } } => {

@@ -283,7 +283,7 @@ In `tests/engine_real.rs`:
   - CLI: `generate <id|base> --problems <file.jsonl> [--samples 1] [--max-tokens N] [--temperature T] [--parallel 2] [--format f32|f16] [--gpus 0,1] [--max-minutes M] [--resume <run-id>]`. It prints how many answers finished, hit the limit or were cut, the average length, and tokens per second. It never prints answer texts.
 
 Decisions:
-- Requests go to `/completion`, with exactly these fields besides the settings: `"min_p": 0.0`, `"repeat_penalty": 1.0`, `"repeat_last_n": -1`, `"samplers": ["penalties", "temperature", "top_k", "top_p"]`, `"cache_prompt": false`, `"return_tokens": true`, `"stream": true`.
+- Requests go to `/completion`, with exactly these fields besides the settings: `"min_p": 0.0`, `"repeat_penalty": 1.0`, `"repeat_last_n": 262144`, `"samplers": ["penalties", "temperature", "top_k", "top_p"]`, `"cache_prompt": false`, `"return_tokens": true`, `"stream": true`.
   - Why: by default llama.cpp uses `min_p` 0.05, looks back only 64 tokens for the penalty, and applies temperature last. MIT doesn't say which program it used; the order above is our choice, and Plan 4 checks it against MIT's original-model scores.
   - Before implementing, check in `third_party/llama.cpp` that `penalties` is an accepted sampler name and that `repeat_last_n: -1` means the whole context.
   - A difference that stays: llama.cpp's penalty also counts the prompt's tokens.
@@ -293,7 +293,7 @@ Decisions:
 - `$ZEROGRAD_LLAMA_SERVER` overrides the program's path (for Kaggle).
 - The help text says that the same seed may give a different text when several answers run in parallel, because batching changes rounding.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -306,10 +306,17 @@ Decisions:
 | `cut_closes_the_connection` | a `Watch` that cuts at token 2: `Stop::Cut`, and the fake server sees the connection close |
 | `lost_server_is_an_error_not_an_answer` | the connection drops mid-stream: no line is written, and 1 is reported missing |
 
-- [ ] **Step 2:** Run `cargo test --test generate`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test`. Then fetch the server and run 4 easy questions of our own on the base, with `--max-tokens 1500 --parallel 2`. Expected: 4 answers, and `run show` agrees with the file.
+- [x] **Step 2:** Run `cargo test --test generate`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test`. Then fetch the server and run 4 easy questions of our own on the base, with `--max-tokens 1500 --parallel 2`. Expected: 4 answers, and `run show` agrees with the file.
 - [ ] **Commit** (owner): `generate answers with fixed sampling settings and resumable runs`
+
+> **Result (2026-12-22):** done. 105 ordinary tests pass (11 new). 4 easy questions on the base model (F32, 2 parallel, laptop): stopped after 2 minutes, then resumed; 3 finished, 1 hit the 1,500-token limit, about 9 to 10 tokens per second. Decoded with the official tokenizer, all saved token ids match the saved texts. Differences from the plan:
+> - llama-server b12388 refuses `repeat_last_n: -1`, so it gets 262144, the model's longest text.
+> - In its stream, llama-server leaves out the ids of tokens that end in the middle of a character. They are recovered through `/tokenize` and only accepted if they fit; otherwise they are saved as -1, which reading back refuses.
+> - `Settings` uses `f64`, so that 0.6 is sent as 0.6. `--parallel` must also match when resuming.
+> - A resumed run in author mode costs practice runs again, for the missing answers only. The owner can refund that.
+> - If a request fails, that thread stops, the rest go on, and the command exits with 1. The run can be resumed.
 
 ---
 
