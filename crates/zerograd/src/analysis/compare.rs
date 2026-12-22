@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader};
 
 use anyhow::{bail, ensure, Context as _};
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::de::{DeserializeOwned, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::context::Context;
@@ -43,17 +43,17 @@ fn length<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
     d.deserialize_seq(Count)
 }
 
-/// A finished generation run, without the texts.
-pub struct Answers {
+/// A finished generation run. `A` is what to keep of each answer.
+pub struct Answers<A = AnswerInfo> {
     pub run: RunRecord,
-    pub answers: Vec<AnswerInfo>,
+    pub answers: Vec<A>,
     /// Answers the run was asked for but doesn't have, for example because
     /// `--max-minutes` ended it.
     pub missing: usize,
 }
 
 /// Reads a run's answers, and refuses them if the file was changed.
-pub fn read_answers(ctx: &Context, run: &str) -> anyhow::Result<Answers> {
+pub fn read_answers<A: DeserializeOwned>(ctx: &Context, run: &str) -> anyhow::Result<Answers<A>> {
     const FILE: &str = "answers.jsonl";
     let (record, dir) = crate::run::load(ctx, run)?;
     ensure!(record.kind == "generate", "{run} is a {} run: it has no answers", record.kind);
@@ -149,7 +149,7 @@ fn same_task(a: &RunRecord, b: &RunRecord) -> anyhow::Result<()> {
 }
 
 pub fn compare(ctx: &Context, a: &str, b: &str) -> anyhow::Result<Comparison> {
-    let (a, b) = (read_answers(ctx, a)?, read_answers(ctx, b)?);
+    let (a, b) = (read_answers::<AnswerInfo>(ctx, a)?, read_answers::<AnswerInfo>(ctx, b)?);
     same_task(&a.run, &b.run)?;
     for x in [&a, &b] {
         // The slowest answers go missing first, and those are the loops.

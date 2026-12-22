@@ -475,11 +475,11 @@ fn compare_refuses_incomplete_or_changed_runs() {
     let a = answer_run(&t, &["finished", "limit", "limit", "limit"], 4, 300, "x");
     // The slow answers are the ones that go missing, so the rate would look too good.
     let part = answer_run(&t, &["finished"], 4, 300, "x");
-    assert_eq!(read_answers(&t.ctx, &part).unwrap().missing, 3);
+    assert_eq!(read_answers::<AnswerInfo>(&t.ctx, &part).unwrap().missing, 3);
     let e = format!("{:#}", compare(&t.ctx, &a, &part).err().unwrap());
     assert!(e.contains("3 of 4") && e.contains("--resume"), "{e}");
     std::fs::write(t.ctx.runs_dir().join(&a).join("answers.jsonl"), "").unwrap();
-    assert!(format!("{:#}", read_answers(&t.ctx, &a).err().unwrap()).contains("changed"));
+    assert!(format!("{:#}", read_answers::<AnswerInfo>(&t.ctx, &a).err().unwrap()).contains("changed"));
 }
 
 #[test]

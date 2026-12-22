@@ -11,13 +11,15 @@ use crate::log::Log;
 /// How many of each kind are shown, the newest first.
 const SHOWN: usize = 8;
 
-/// The names inside a folder, the last in alphabetical order first. For runs
-/// that is the newest, because their names start with the time.
+/// The names inside a folder, the last in order first. For runs that is the
+/// newest, because their names start with the time.
 fn names(dir: &Path) -> Vec<String> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     let mut names: Vec<String> = entries.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.retain(|n| !n.starts_with('.'));
-    names.sort_by(|a, b| b.cmp(a));
+    // Runs of the same second end in -2, -3 and so on, and -10 is newer than -9.
+    let parts = |n: &String| n.split('-').map(|p| (p.parse::<u64>().ok(), p.to_string())).collect::<Vec<_>>();
+    names.sort_by_cached_key(|n| std::cmp::Reverse(parts(n)));
     names
 }
 
@@ -35,7 +37,7 @@ fn run_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
     if r.kind != "generate" {
         return Ok(format!("{start}, {}, {} texts", r.kind, r.settings["texts"]));
     }
-    let a = super::compare::read_answers(ctx, id)?;
+    let a = super::compare::read_answers::<super::compare::AnswerInfo>(ctx, id)?;
     let n = a.answers.len();
     if a.missing > 0 || n == 0 {
         return Ok(format!("{start}, {} of {} answers missing", a.missing, a.missing + n));

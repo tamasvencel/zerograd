@@ -96,6 +96,7 @@ A laptop writes about 10 tokens per second, so large runs go to Kaggle's free GP
 |---|---|
 | `crates/zerograd/` | the program, in Rust |
 | `edits/` | the edit files |
+| `data/` | the practice and test questions (only their list is in git) |
 | `releases/` | the saved patches and their records |
 | `author/` | the locked-down session in which Claude writes weights |
 | `kaggle/`, `tools/` | scripts for Kaggle, and for comparing with the official Qwen code |

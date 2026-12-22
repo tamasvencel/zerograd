@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::context::Context;
 use crate::fingerprint::Fingerprint;
 use crate::gguf::Format;
+use crate::loops::{Detector, Rule};
 use crate::run::RunRecord;
 use crate::server::Server;
 
@@ -74,12 +75,32 @@ pub struct Settings {
     pub max_tokens: u32,
     /// Answers per problem.
     pub samples: u32,
+    /// Cuts an answer off once it repeats itself in this way.
+    pub stop_loops: Option<Rule>,
 }
 
 impl Default for Settings {
     /// MIT's settings.
     fn default() -> Settings {
-        Settings { temperature: 0.6, top_p: 0.95, top_k: 20, presence_penalty: 1.5, max_tokens: 32_768, samples: 1 }
+        Settings {
+            temperature: 0.6,
+            top_p: 0.95,
+            top_k: 20,
+            presence_penalty: 1.5,
+            max_tokens: 32_768,
+            samples: 1,
+            stop_loops: None,
+        }
+    }
+}
+
+impl Settings {
+    /// What watches one answer.
+    pub fn watch(&self) -> Box<dyn Watch> {
+        match self.stop_loops {
+            Some(rule) => Box::new(Detector::new(rule)),
+            None => Box::new(NeverCut),
+        }
     }
 }
 
@@ -381,6 +402,7 @@ impl Job {
         map.insert("questions".into(), self.questions.into());
         map.insert("samples".into(), self.settings.samples.into());
         map.insert("parallel".into(), self.parallel.into());
+        map.insert("stop_loops".into(), json!(self.settings.stop_loops.map(|r| (r.ngram, r.window, r.share))));
         all
     }
 }
@@ -474,7 +496,7 @@ pub fn generate(
     };
     let deadline = o.max_time.map(|t| begun + t);
     let path = dir.join("answers.jsonl");
-    let outcome = generate_all(&urls, o.parallel, &problems, &o.settings, &path, deadline, &|| Box::new(NeverCut))
+    let outcome = generate_all(&urls, o.parallel, &problems, &o.settings, &path, deadline, &|| o.settings.watch())
         .map_err(|e| anyhow!("run {}: {e:#}", record.id))?;
     Ok((crate::run::finish(&dir, record)?, outcome))
 }

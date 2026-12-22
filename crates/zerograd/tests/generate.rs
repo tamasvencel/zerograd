@@ -232,6 +232,41 @@ fn cut_closes_the_connection() {
 }
 
 #[test]
+fn stop_loops_cuts_and_is_recorded() {
+    let url = fake(|_, _, s| {
+        for n in 1..=5000 {
+            if send(s, piece("x", (n % 100) as i32, n)).is_err() {
+                return;
+            }
+        }
+        let _ = send(s, last("limit", 5000));
+    });
+    let recorded = |settings: &Settings| {
+        let job = Job {
+            release: Fingerprint::of_bytes(b"model"),
+            format: Format::F32,
+            settings: settings.clone(),
+            parallel: 1,
+            problems: Fingerprint::of_bytes(b"x"),
+            questions: 1,
+        };
+        job.recorded_settings()["stop_loops"].clone()
+    };
+    let rule = zerograd::loops::RULES[0];
+    for (stop_loops, stop, setting) in [(None, Stop::Limit, json!(null)), (Some(rule), Stop::Cut, json!([16, 2048, 0.9]))] {
+        let settings = Settings { stop_loops, ..Settings::default() };
+        let (_dir, path) = temp();
+        let o = generate_all(&[url.clone()], 1, &problems(1), &settings, &path, None, &|| settings.watch()).unwrap();
+        let a = &o.answers[0];
+        assert_eq!((a.stop, recorded(&settings)), (stop, setting), "{:?}", o.errors);
+        if stop == Stop::Cut {
+            // Cut exactly where the same code finds the loop afterwards.
+            assert_eq!(zerograd::loops::find(&a.tokens, rule).unwrap().noticed, a.tokens.len());
+        }
+    }
+}
+
+#[test]
 fn lost_server_is_an_error_not_an_answer() {
     let url = fake(|_, _, s| send(s, piece("a", 1, 1)).unwrap()); // then the connection closes
     let (_dir, path) = temp();

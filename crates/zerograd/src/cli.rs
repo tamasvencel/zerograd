@@ -186,6 +186,15 @@ enum Command {
     /// with other questions of the same kind. Only the model may differ between
     /// the two runs.
     Compare { run_a: String, run_b: String },
+    /// Whether answers can safely be stopped once they repeat themselves (owner only).
+    ///
+    /// Takes a run without --stop-loops and checks, for each rule, how many of
+    /// the answers it would have stopped finished by themselves. Prints counts,
+    /// never the answers.
+    LoopCheck {
+        /// A finished generation run with MIT's token limit.
+        run: String,
+    },
     /// Where the project stands: practice runs, latest runs, measured vectors, releases.
     Brief,
     /// Run on Kaggle's GPUs.
@@ -269,6 +278,9 @@ struct GenerateArgs {
     /// Stop after this many minutes; --resume can finish the rest later.
     #[arg(long)]
     max_minutes: Option<u32>,
+    /// Stop an answer once it keeps repeating itself. It then counts as a loop.
+    #[arg(long)]
+    stop_loops: bool,
     /// Go on with an earlier run. Needs the same model, problems and settings.
     #[arg(long)]
     resume: Option<String>,
@@ -282,6 +294,7 @@ impl GenerateArgs {
                 samples: self.samples,
                 max_tokens: self.max_tokens,
                 temperature: self.temperature,
+                stop_loops: self.stop_loops.then_some(crate::loops::RULES[crate::loops::CHOSEN]),
                 ..Default::default()
             },
             parallel: self.parallel,
@@ -380,7 +393,7 @@ impl Command {
     /// Commands the weight author may not run.
     fn owner_only(&self) -> bool {
         match self {
-            Command::Base { action: BaseAction::Init { .. } } | Command::Import { .. } => true,
+            Command::Base { action: BaseAction::Init { .. } } | Command::Import { .. } | Command::LoopCheck { .. } => true,
             Command::Author { action } => !matches!(action, AuthorAction::Status),
             Command::Job { action } => matches!(action, JobAction::Push { .. } | JobAction::Fetch { .. }),
             _ => false,
@@ -762,6 +775,34 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                     writeln!(out, "note: {what} answer of {name} finished, so its interval says little")?;
                 }
             }
+        }
+        Command::LoopCheck { run } => {
+            use crate::analysis::compare::{read_answers, Answers};
+            use crate::generate::{Answer, Settings};
+            use crate::loops::{check, ENOUGH_LOOPS, RULES};
+            let Answers { run, answers, missing } = read_answers::<Answer>(&Context::open(root)?, &run)?;
+            let limit = Settings::default().max_tokens;
+            ensure!(run.settings["n_predict"] == limit, "this check needs a run with --max-tokens {limit}");
+            ensure!(run.settings["stop_loops"].is_null(), "this check needs a run without --stop-loops");
+            // The slowest answers go missing first, and those are the ones that matter here.
+            ensure!(missing == 0, "{missing} of {} answers are missing; finish the run with --resume first", missing + answers.len());
+            for (i, rule) in RULES.into_iter().enumerate() {
+                let c = check(&answers, rule);
+                writeln!(out, "rule {i}: {rule}")?;
+                writeln!(out, "  loops noticed:            {} of {} answers", c.flagged, c.answers)?;
+                writeln!(out, "  finished anyway:          {}", c.finished_anyway)?;
+                writeln!(out, "  at the limit, no loop:    {}", c.missed)?;
+                let share = 100.0 * c.tokens_with_stopping as f64 / c.tokens.max(1) as f64;
+                writeln!(out, "  tokens with stopping:     {} of {} ({share:.0} %)", c.tokens_with_stopping, c.tokens)?;
+                if c.passes() {
+                    writeln!(out, "rule {i} passes: fewer than 1 % of its loops finished anyway")?;
+                    return Ok(());
+                }
+                if c.flagged < ENOUGH_LOOPS {
+                    writeln!(out, "  too few loops to tell: at least {ENOUGH_LOOPS} are needed")?;
+                }
+            }
+            writeln!(out, "no rule passes: don't stop answers early")?;
         }
         Command::Brief => {
             for line in crate::analysis::brief::brief(&Context::open(root)?) {

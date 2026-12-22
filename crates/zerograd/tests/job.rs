@@ -48,6 +48,15 @@ fn work(t: &Tiny, resume: Option<&str>) -> Work {
     })
 }
 
+#[test]
+fn stopping_loops_reaches_kaggle() {
+    let t = with_source();
+    let Work::Generate(mut o) = work(&t, None) else { unreachable!() };
+    o.settings.stop_loops = Some(zerograd::loops::RULES[zerograd::loops::CHOSEN]);
+    let spec = make(&t.ctx, "base", Work::Generate(o), 30, &mut |_, _| Ok(())).unwrap();
+    assert_eq!(spec.command[spec.command.len() - 3..], ["--stop-loops", "--resume", &spec.run_id]);
+}
+
 fn make_job(t: &Tiny, id: &str, resume: Option<&str>) -> anyhow::Result<JobSpec> {
     make(&t.ctx, id, work(t, resume), 30, &mut |_, _| Ok(()))
 }

@@ -150,7 +150,7 @@ Decisions:
 - The rule in use is part of the run's settings (`"stop_loops": null` or the three numbers), so runs with different rules can't be resumed or compared.
 - `--stop-loops` uses the rule named in `docs/results/m4-early-stop-check.md` and stored as `pub const CHOSEN: usize`, an index into `RULES`, set in Task 6. Until then it is 0.
 
-- [ ] **Step 1: Write the failing tests** (made-up token lists):
+- [x] **Step 1: Write the failing tests** (made-up token lists):
 
 | Test | Asserts |
 |---|---|
@@ -162,10 +162,15 @@ Decisions:
 | `check_counts_what_the_rule_says` | 4 answers: flagged and at the limit, flagged but finished, never flagged and finished, at the limit but not flagged: 2 flagged, 1 finished anyway, 1 missed |
 | `stop_loops_cuts_and_is_recorded` | with the fake server: a looping stream gives `Cut`; the settings hold the rule |
 
-- [ ] **Step 2:** Run `cargo test --test loops`. Expected: it doesn't compile.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `cargo test`. Expected: all pass, and one million tokens go through `push` in under a second (release build).
+- [x] **Step 2:** Run `cargo test --test loops`. Expected: it doesn't compile.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run `cargo test`. Expected: all pass, and one million tokens go through `push` in under a second (release build).
 - [ ] **Commit** (owner): `notice answers that repeat themselves and optionally stop them early`
+
+**Result (2026-12-22):** 159 tests pass; a million tokens take 0.07 s. Changes from the plan, made before any real answer was looked at:
+- `start` goes back while at least 75 % of a block is repeated, not 90 %. One changed token makes 16 count as new, so two changes in one block of 256 would already have ended the search. When an answer is stopped doesn't depend on this.
+- A sequence with an unknown token never counts as repeated.
+- `check` needs no `limit`: each answer says how it ended. `loop-check` refuses runs with another limit than 32,768, runs with missing answers, and runs that already used `--stop-loops`.
 
 ---
 

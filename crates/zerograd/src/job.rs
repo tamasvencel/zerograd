@@ -131,8 +131,11 @@ pub fn make(
                 text("--format"), o.format.to_string(),
                 text("--gpus"), gpus.join(","),
                 text("--max-minutes"), max_minutes.to_string(),
-                text("--resume"),
             ];
+            if s.stop_loops.is_some() {
+                command.push(text("--stop-loops"));
+            }
+            command.push(text("--resume"));
             total = plan.problems.len() * s.samples as usize;
             settings = plan.job.recorded_settings();
             (kind, input, content, format, release, resume) =

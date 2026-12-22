@@ -13,6 +13,7 @@ pub mod gguf;
 pub mod import;
 pub mod job;
 pub mod log;
+pub mod loops;
 pub mod measured;
 pub mod model;
 pub mod patch;
