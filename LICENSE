@@ -1,0 +1,22 @@
+Copyright (c) 2026 tamasvencel (https://github.com/tamasvencel)
+
+All rights reserved.
+
+This project is not open source. You may read it on GitHub. Without written
+permission from the copyright holder, you may not use, run, copy, change,
+share or sell any part of it, or build other work on it. The only exceptions
+are what the law or GitHub's Terms of Service allow, such as viewing and
+forking a public repository on GitHub.
+
+To ask for permission, open an issue on the project's GitHub page.
+
+The project is provided as it is, without any warranty. The copyright holder
+is not liable for any damage that comes from it.
+
+Work by others keeps its own licence, and nothing above limits the rights
+that licence gives you:
+
+- vendor/llama-cpp-4 is a changed copy of the Rust crate llama-cpp-4
+  (MIT or Apache License 2.0, as you choose).
+- The files in releases/ are made from the model Qwen3.5-0.8B by the Qwen team
+  (Apache License 2.0). The original model is not part of this repository.

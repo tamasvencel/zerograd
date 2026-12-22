@@ -2,8 +2,6 @@
 
 zerograd is an experiment in changing a language model by editing its weights by hand. An AI (Claude) studies a small model, decides which of its numbers to change, and writes down each change with a reason. There is no training and there are no gradients, hence the name.
 
-> **Status (December 2026):** the tools are built and tested. No real edit has been written yet, so there are no results about the model itself.
-
 ## Why
 
 A language model is a long list of numbers, called weights. They are normally set by training, and nobody reads or writes them directly. In November 2026, researchers at MIT reported that an AI could: [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming/).
@@ -27,7 +25,7 @@ One of their examples was [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8
    ```
 
    This only shows the format; it is not a real finding. An edit can also remove a direction from chosen weights, or add one.
-3. **Apply.** zerograd checks the file, changes exactly those weights, and saves the result as a *release*: the original model plus a small patch. Anyone with the original model can rebuild it and check that every byte matches.
+3. **Apply.** zerograd checks the file, changes exactly those weights, and saves the result as a *release*: the original model plus a small patch. It can be rebuilt from the original model at any time, and zerograd checks that every byte matches.
 4. **Test.** The original and the edited model answer the same questions.
 
 ## Rules that keep it honest
@@ -46,7 +44,9 @@ One limit remains: nobody can fully know what Claude already learned in its own 
 - A test edit of 1,025 weights changed exactly those weights, and gave identical files on a laptop and on Kaggle.
 - A full practice round, including attempts to break the rules, went as planned: [docs/results/m2-rehearsal.md](docs/results/m2-rehearsal.md).
 
-## Try it
+## How to run it
+
+You need permission first; see [Licence](#licence).
 
 Checking and applying edits needs [Rust](https://rustup.rs), Python and about 5 GB of disk space. From the project folder:
 
@@ -101,10 +101,12 @@ A laptop writes about 10 tokens per second, so large runs go to Kaggle's free GP
 | `kaggle/`, `tools/` | scripts for Kaggle, and for comparing with the official Qwen code |
 | `docs/` | the design, the plans and the results |
 | `spikes/` | early experiments that settled the technical choices |
-| `vendor/` | a slightly patched copy of `llama-cpp-4` (MIT licence) |
+| `vendor/` | a slightly patched copy of `llama-cpp-4` (MIT or Apache 2.0) |
 
 ## Credits
 
 The idea and the first experiment come from the MIT post by Takehi, Teoh, Zhang and Khattab. The model is Qwen3.5-0.8B by the Qwen team (Apache 2.0). It runs on llama.cpp, through the Rust crate `llama-cpp-4`.
 
-zerograd itself has no licence yet.
+## Licence
+
+All rights reserved. You may read this project, but you may not use, run, copy, change or share it without permission. See [LICENSE](LICENSE).
