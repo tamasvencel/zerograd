@@ -165,6 +165,20 @@ enum Command {
         #[arg(long, default_value_t = 64, value_parser = clap::value_parser!(u16).range(1..=256))]
         top: u16,
     },
+    /// Which words a vector makes more or less likely as the next word.
+    ///
+    /// Scores are in standard deviations from the average word. This is exact
+    /// only for what the last layer writes. For early and middle layers it is a
+    /// hint: the layers after them still change the result.
+    Lens {
+        /// <run>/<name>, <tensor>/col/<number> or <tensor>/row/<number>.
+        vector: String,
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..=50))]
+        top: u16,
+        /// A release, or `base`.
+        #[arg(long, default_value = "base")]
+        model: String,
+    },
     /// Run on Kaggle's GPUs.
     Job {
         #[command(subcommand)]
@@ -691,6 +705,26 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             writeln!(out, "the top {} together: A - B {sum:.4}{share}", top.len())?;
             let numbers: Vec<String> = top.iter().map(|c| c.0.to_string()).collect();
             writeln!(out, "their numbers: {}", numbers.join(", "))?;
+        }
+        Command::Lens { vector, top, model } => {
+            use crate::analysis::{lens, Table};
+            let vector = crate::vector::VectorRef::parse(&vector)?;
+            let ctx = Context::open(root)?;
+            let model = open_model(&ctx, &model)?;
+            let scores = lens::scores(&model, &ctx.inventory, &vector.load(&ctx, &model)?)?;
+            // Edits can't change the vocabulary, so the base's is right for every model.
+            let vocab = lens::Vocab::load(&root.join(&ctx.base.dir))?;
+            let ranked = lens::ranked(&scores, &vocab);
+            let mut table = Table::new(&["more likely", "score", "less likely", "score"]);
+            for (up, down) in ranked.iter().zip(ranked.iter().rev()).take(top.into()) {
+                let cells = [up, down].map(|(id, score)| {
+                    [lens::quoted(&vocab.text(*id).unwrap_or_default()), format!("{score:.2}")]
+                });
+                table.row(cells.concat());
+            }
+            table.print(out)?;
+            // Measured on the original model with five random vectors.
+            writeln!(out, "of {} words and word pieces; a random vector reaches about 5 either way", ranked.len())?;
         }
         Command::Job { action: JobAction::Make { max_minutes, work } } => {
             use crate::job::Work;

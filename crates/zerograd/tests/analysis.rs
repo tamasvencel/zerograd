@@ -3,6 +3,7 @@
 mod common;
 
 use common::{cli, full, project, recorded, recorded_at, saved_run, saved_run_of, tiny, write_edit, Tiny};
+use zerograd::analysis::lens::{scores, Vocab};
 use zerograd::analysis::mean_diff::{mean_diff, MeanDiff};
 use zerograd::analysis::weights::{align, contributions};
 use zerograd::edit::{parse_edit, VectorSource};
@@ -330,4 +331,60 @@ fn tables_stay_under_60_lines() {
         assert_eq!(code, 0, "{out}");
         assert!(out.lines().count() <= 60, "{} lines:\n{out}", out.lines().count());
     }
+}
+
+/// Three words of two numbers each, a final norm, and a matrix to take vectors from.
+fn words() -> Tiny {
+    let t = project(&[
+        (full("embed_tokens"), vec![4, 2], vec![1.0, 0.0, 0.0, 1.0, -1.0, -2.0, 100.0, 100.0]),
+        (full("norm"), vec![2], vec![1.0, 3.0]),
+        (full(DOWN), vec![2, 1], vec![3.0, 4.0]),
+    ]);
+    let base = t.ctx.root.join(&t.ctx.base.dir);
+    std::fs::write(base.join("vocab.json"), r#"{"Ġcat": 0, "Ċ": 1}"#).unwrap();
+    std::fs::write(base.join("tokenizer.json"), r#"{"added_tokens": [{"id": 2, "content": "<|end|>"}]}"#).unwrap();
+    t
+}
+
+#[test]
+fn lens_multiplies_by_norm_and_embedding() {
+    let t = words();
+    let model = ModelBytes::open_base(&t.ctx).unwrap();
+    // [3, 4] has length 5, and the norm multiplies by 1 + [1, 3]: [0.6 * 2, 0.8 * 4] = [1.2, 3.2].
+    let got = scores(&model, &t.ctx.inventory, &[3.0, 4.0]).unwrap();
+    for (a, b) in got.iter().zip([1.2, 3.2, -7.6, 440.0]) {
+        assert!((a - b).abs() < 1e-4, "{got:?}");
+    }
+    assert_eq!(got.len(), 4);
+    let e = format!("{:#}", scores(&model, &t.ctx.inventory, &[1.0; 3]).unwrap_err());
+    assert!(e.contains('3') && e.contains('2'), "{e}");
+    assert!(scores(&model, &t.ctx.inventory, &[0.0; 2]).is_err());
+}
+
+#[test]
+fn lens_lists_words_but_not_empty_rows() {
+    let t = words();
+    let (code, out) = cli(&t, &["lens", &format!("{DOWN}/col/0"), "--top", "3"]);
+    assert_eq!(code, 0, "{out}");
+    let rows: Vec<&str> = out.lines().filter(|l| l.starts_with('"')).collect();
+    // Row 3 has the highest score but no word. Mean -1.0667 and spread 4.6950 are over the other three.
+    assert_eq!(rows.len(), 3, "{out}");
+    assert!(rows[0].starts_with(r#""\n""#) && rows[0].contains("0.91") && rows[0].contains(r#""<|end|>""#), "{out}");
+    assert!(rows[0].contains("-1.39") && rows[1].starts_with(r#"" cat""#), "{out}");
+}
+
+#[test]
+fn tokens_decode() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("vocab.json"), r#"{"Ġcat": 0, "Ċ": 1, "Ã©": 2, "Ã": 3, "a": 4}"#).unwrap();
+    std::fs::write(dir.path().join("tokenizer.json"), r#"{"added_tokens": [{"id": 6, "content": "<é>"}]}"#).unwrap();
+    let v = Vocab::load(dir.path()).unwrap();
+    let text = |id| v.text(id);
+    assert_eq!(text(0).as_deref(), Some(" cat"));
+    assert_eq!(text(1).as_deref(), Some("\n"));
+    assert_eq!(text(2).as_deref(), Some("é"));
+    assert_eq!(text(3).as_deref(), Some("\\xC3")); // half a character
+    assert_eq!(text(4).as_deref(), Some("a"));
+    assert_eq!(text(6).as_deref(), Some("<é>"));
+    assert_eq!((text(5), text(7)), (None, None));
 }

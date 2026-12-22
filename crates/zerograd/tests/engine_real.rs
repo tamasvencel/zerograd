@@ -172,3 +172,25 @@ fn neuron_contributions_add_up() {
     assert!((total - o[1].residual.unwrap()).abs() < 1e-6);
     assert!((o[1].residual.unwrap() - zerograd::vector::norm(&v)).abs() < 1e-3);
 }
+
+#[test]
+#[ignore = "needs the real model"]
+fn lens_formula_gives_the_real_logits() {
+    use zerograd::analysis::lens::final_logits;
+    let ctx = Context::open(&root()).unwrap();
+    let engine = Engine::load(&ensure(&ctx, "base", Format::F32).unwrap()).unwrap();
+    let model = zerograd::model::ModelBytes::open_base(&ctx).unwrap();
+    let ids = engine.tokenize("The lighthouse keeper wrote in his log every single").unwrap();
+    let mut last = Vec::new();
+    let logits = engine
+        .read(&ids, &[(Point::Residual, LAYERS - 1)], &mut |_, _, _, rows| {
+            last = rows[rows.len() - 1024..].to_vec();
+            Ok(())
+        })
+        .unwrap();
+    let ours = final_logits(&model, &ctx.inventory, &last, 1e-6).unwrap();
+    assert_eq!(ours.len(), logits.len());
+    let error = ours.iter().zip(&logits).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    println!("largest logit difference: {error:.6} over {} tokens", ours.len());
+    assert!(error <= 0.02);
+}

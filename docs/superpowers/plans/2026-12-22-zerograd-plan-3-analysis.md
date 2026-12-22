@@ -227,7 +227,7 @@ Decisions:
 - The help text says that for early and middle layers this is only a hint: later layers still change the result.
 - The matrix is read row by row from the memory map, never copied whole.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
 
 | Test | Asserts |
 |---|---|
@@ -236,9 +236,11 @@ Decisions:
 
   In `tests/engine_real.rs`: `lens_formula_gives_the_real_logits`: for one short prompt, `final_logits` of the residual at layer 23, last position, matches the engine's logits within 0.02 at every token. The final norm's numbers are much larger than the other norms' (mean 3.3), so `1 + w` must be proven here, not assumed.
 
-- [ ] **Step 2:** Run `cargo test --test analysis`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement. If the real test fails, try `w` in place of `1 + w`. Whichever passes stays, and the role text in `model.rs` is corrected if needed.
-- [ ] **Step 4:** Run `cargo test`, then `build-engine.cmd test`. Expected: all pass. Time `lens layers.15.mlp.down_proj/col/7` on the real model; aim: under 10 seconds.
+- [x] **Step 2:** Run `cargo test --test analysis`. Expected: the new tests fail.
+- [x] **Step 3:** Implement. If the real test fails, try `w` in place of `1 + w`. Whichever passes stays, and the role text in `model.rs` is corrected if needed.
+- [x] **Step 4:** Run `cargo test`, then `build-engine.cmd test`. Expected: all pass. Time `lens layers.15.mlp.down_proj/col/7` on the real model; aim: under 10 seconds.
+> **Result (2026-12-22):** done. 137 ordinary tests (3 new) and 7 real-model tests (1 new) pass. `final_logits` matches the engine within 0.000005 on all 248,320 rows, which proves that the final norm is `1 + w`. For one neuron, the top 12 words both ways and their scores are the same as in an independent Python calculation with the official tokenizer. It takes 1.4 s. Random directions reach scores of about 5, so the output says so.
+
 - [ ] **Commit** (owner): `show which words a direction makes more or less likely`
 
 ---
