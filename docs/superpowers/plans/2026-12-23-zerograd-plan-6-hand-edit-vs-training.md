@@ -47,6 +47,16 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 
 **Before every GPU job longer than an hour, the owner is asked first.** Claude usage is moderate: one coding stretch (Tasks 1 to 3), then short sessions.
 
+## Suggested changes after reading the related studies (the owner decides)
+
+1. **Add the original with thinking off, and base *Retry* on it** (about 3.5 GPU hours). With thinking on, nine of ten answers don't finish, so *Retry* on the existing answers would be a weak opponent. Recommended.
+2. **Move the learning rates up**, to 0.00003, 0.0001, 0.0003 and 0.001. The highest rate of our list is the one that worked in the closest study, so the best one may lie at the edge. Costs nothing. Recommended.
+3. **Train way 2 on right answers written with thinking off.** There are many more of them, and they are short. But the hand author didn't have them, so it would no longer be the same evidence. Not recommended for the main comparison.
+
+Already part of the plan from here on:
+- ***Other weights* depends on *n*.** In Syed's study, random places failed with 1,398 weights and worked with 139,750. Before the first training we write down what we expect for our *n*.
+- **For every model** we report loops, finished answers, and accuracy among finished answers. Fewer loops alone can mean that a model gives up early. The training log also says how often the end of thinking is among the preferred tokens.
+
 ## Global Constraints
 
 - All global constraints of Plans 1 to 5 still hold. The hand edit stays frozen, whatever training shows.
@@ -65,7 +75,7 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 | transformers leaves out the `mtp.*` tensors when loading (20 million weights in our file) | same model source | A model saved with `save_pretrained` would lack them, and `import` would refuse it. So we send back a patch, not a model. |
 | TRL 1.20.0 knows Qwen3.5's chat format, and its DPO trainer compares pairs of whole continuations | [templates](https://github.com/huggingface/trl/blob/v1.20.0/docs/source/chat_templates.md), [DPO](https://huggingface.co/docs/trl/v1.20.0/en/dpo_trainer) | Usable, but we need a goal at a single token, for hand-picked weights. |
 | PEFT's LoRA adds a product of two small matrices to a whole matrix | [docs](https://huggingface.co/docs/peft/package_reference/lora) | It can't keep to a list of single weights. |
-| Liquid AI trains only the token where a loop starts. They advise 15,000 to 20,000 examples, and warn that training too long creates new loops | [post](https://www.liquid.ai/blog/antidoom), [code, Apache-2.0](https://github.com/Liquid4All/antidoom) | Same idea, our own small version. We will have about 900 examples. |
+| Liquid AI trains only the token where a loop starts. They advise producing 15,000 to 20,000 examples and training on at most 70 % of them, and warn that training too long creates new loops | [post](https://www.liquid.ai/blog/antidoom), [code, Apache-2.0](https://github.com/Liquid4All/antidoom) | Same idea, our own small version. We will have about 900 examples. |
 | PyTorch's current CUDA 13 packages support the T4's generation (Turing) | [release notes](https://github.com/pytorch/pytorch/blob/main/RELEASE.md) | Kaggle's PyTorch should run on it. |
 
 **Not confirmed, so Task 1 checks it:** Kaggle's PyTorch version; whether `fla` 0.6.2 runs and is faster on a T4 (its documentation names no T4 and no F32 test); the seconds and memory per example; whether gradients through the plain DeltaNet code are right at this length.
@@ -180,7 +190,7 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 ## Review Focus
 
 1. **A weak opponent.** Badly trained models would make the hand edit look good. The table of all settings must show that the training goal fell and that the best learning rate isn't at the edge of the four. If it is, that is reported, and the owner decides about one more rate for every model.
-2. **Few examples.** We have about 900, Liquid AI advises 15,000 or more. A tie or a loss for training may come from this, and the write-up says so.
+2. **Few examples.** We have about 900, Liquid AI trains on about 12,000. A tie or a loss for training may come from this, and the write-up says so.
 3. **Trained models that only stop early.** Accuracy decides, as in Plan 5.
 4. **Leaks:** sealed questions in the examples, set 2 questions among the training questions, or answers of the hand-edited model.
 5. **A different model in training than in the test.** transformers trains, llama.cpp tests. `refcheck` on one trained release covers it.

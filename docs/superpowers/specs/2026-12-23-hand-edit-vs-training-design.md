@@ -10,16 +10,21 @@ Any answer is useful. If training wins clearly, hand editing buys insight but no
 
 ## 2. What others have done (searched 2026-12-23)
 
+**Don't open these links before our hand edit is frozen.** Some of these pages say what MIT's edit changed.
+
 | Work | What it shows | What it leaves open |
 |---|---|---|
-| Skianis and Likas, [arXiv 2611.26841](https://arxiv.org/html/2611.26841v1) | On six word tasks, hand edits by four AI models score about the same as training (full, LoRA, rank 1); no difference is significant | Each method changes other weights (8,512 against 4.4 to 494 million) and may use other data; no reasoning loops |
-| Moreira and Lumburovska, [arXiv 2611.36676](https://arxiv.org/html/2611.36676v1) | A benchmark of 152 hand-editing tasks on 14 small models | No training baseline found; one run per task; not our model |
-| Koenigstein, [O'Reilly Radar](https://www.oreilly.com/radar/weight-space-programming-can-ai-agents-improve-without-training/) | Asking the unedited model up to four times until two answers agree reaches 50.7 % on MATH-500, about as much as MIT's edited model | Single runs, with thinking off, so not the setting MIT and we test |
-| Liquid AI, [Antidoom](https://www.liquid.ai/blog/antidoom) | Training only on the token where a loop starts cut loops from 22.9 % to 1 % on Qwen3.5-4B | Their own report, without scores; many weights changed; not our model |
+| Skianis and Likas, [arXiv 2611.26841](https://arxiv.org/html/2611.26841v1) | On six word tasks, finished edits by four AI models score about the same as training on the same 16 examples (all weights, LoRA, rank 1, distillation); no difference stays significant after correcting for many comparisons. Limited to these 16 examples, one of the four falls 5.5 to 7.2 points behind training | Each method changes other weights (medians of 8,512 to 4.4 million for the editors, 4.4 to 494 million for training); no reasoning loops |
+| Moreira and Lumburovska, [arXiv 2611.36676](https://arxiv.org/html/2611.36676v1) | A benchmark of 152 tasks (34 reading, 17 editing, 94 teaching a skill, 7 practice) on 14 small models, done by AI agents | No training baseline; one run per task; not our model |
+| Koenigstein, [O'Reilly Radar](https://www.oreilly.com/radar/weight-space-programming-can-ai-agents-improve-without-training/) | With thinking off, one answer of the unedited model reaches 45.1 % on MATH-500; asking up to four times until two answers agree reaches 50.7 %, about as much as MIT's edited model | Single runs. The unedited model ran with thinking off, the edited one with thinking on |
+| Liquid AI, [Antidoom](https://www.liquid.ai/blog/antidoom) | Training only on the token where a loop starts cut loops from 22.9 % to 1 % on Qwen3.5-4B, at temperature 0 | Their own report, scores only as charts; many weights changed; not our model |
+| Syed, [arXiv 2611.33133](https://arxiv.org/abs/2611.33133) | Training 1,398 weights of our model, chosen by gradient, against loops reaches 45.7 % on MATH-500, against 52.1 % for MIT's edit. With answers limited to 16,000 tokens or fewer, the trained weights win | Other weights than the hand edit's; not clear whether trainings were repeated |
+| "Unloop" by zh1kang, on GitHub | Training inside the same matrices as MIT's edit reaches 16.4 %, against 51.2 % for MIT's edit | Not reviewed; not the same positions; 78 examples and one training |
+| [arXiv 2611.07319](https://arxiv.org/abs/2611.07319) and [2612.11187](https://arxiv.org/abs/2612.11187) | Compare edits with training on the same weights | Scientific and weather models, no language models |
 
-These pages were read by a helper, two of them partly through a summary. Before anything is published they must be read in full.
+A helper read the first five in full (the O'Reilly article through a text extractor) and the others in part. We search again right before the first training and before the write-up.
 
-So the comparison in itself is **no longer new**, although our first design said so in November. New, as far as this search shows, would be: training limited to *exactly* the hand-edited weights, on a reasoning task with loops, with every failed attempt reported.
+So the comparison in itself is **no longer new**, although our first design said so in November. Others have also trained a few weights of this same model against loops. We found no study that trains *exactly* the hand-edited weights of a language model with reasoning loops, with several seeds and every setting reported. That is what ours would add.
 
 ## 3. What is compared
 
@@ -52,7 +57,7 @@ The first choice is **preference training at the start of the loop**, because it
 - Only the chosen weights get gradients; everything else is frozen. After training, the weights are rounded to BF16, and the rounded model is what gets tested.
 - `zerograd import --label trained` records the result. A new check refuses a trained model that changed any weight outside the allowed list.
 
-**First, a small test (under an hour of GPU time):** can a T4 train this model at all? It has no BF16, 16 GB of memory, and the fast code for the model's Gated DeltaNet layers may not support it, so PyTorch's slow version might be needed. If one training step on 2,048 tokens takes more than about 10 seconds, we use shorter pieces around the loop start.
+**First, a small test (under an hour of GPU time):** can a T4 train this model at all? It has no BF16, 16 GB of memory, and the fast code for the model's Gated DeltaNet layers may not support it, so PyTorch's slow version might be needed. If a step on 5,500 tokens, the usual length before a loop, takes more than about 20 seconds, the model still reads the whole text, but only the last 1,024 tokens are used for training.
 
 ## 6. What is measured
 
@@ -69,9 +74,9 @@ The first choice is **preference training at the start of the loop**, because it
 | Step | Kaggle GPU hours, rough |
 |---|---|
 | Can a T4 train it? | 1 |
-| Training and choosing, three trained models with three seeds | 30 to 50 |
-| Full tests: *Same weights* on all three benchmarks, the other two on MATH-500 | 30 to 45 |
-| **Together** | **60 to 95, two to four weeks of quota** |
+| Training and choosing, three trained models with three seeds | 45 to 59 |
+| Early-stop checks and full tests: *Same weights* on all three benchmarks, the other two on MATH-500 | 30 to 57 |
+| **Together** | **76 to 118, three to four weeks of quota** |
 
 These are guesses until the small test is done. If it gets too expensive, *Other weights* gets one seed instead of three. *Same weights* is the heart of the study and stays complete.
 
@@ -81,8 +86,8 @@ These are guesses until the small test is done. If it gets too expensive, *Other
 |---|---|
 | The hand edit doesn't work | The study still runs: does training succeed on the same weights where reading failed? |
 | T4s are too slow for training | shorter pieces, then fewer seeds, then ask the owner about rented GPUs |
-| Too few right answers to train on (about one in ten) | preference training doesn't need right answers, only loops |
-| Someone publishes the same study first | the reported failures, the same-weights rule and the loop task remain ours; search again before starting |
+| Too few right answers to train on (about one in ten) | preference training doesn't need right answers, only loops; with thinking off the model gives many more right answers |
+| Someone publishes the same study first | the same-weights rule, the seeds and the reported failures remain ours; search again before starting |
 
 ## 9. What the owner decides
 
