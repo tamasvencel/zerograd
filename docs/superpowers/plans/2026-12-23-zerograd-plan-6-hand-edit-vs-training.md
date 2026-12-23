@@ -41,7 +41,7 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 | 8. Side effects on ordinary text | | 0.5 |
 | **Together** | | **76 to 118** |
 
-**Where 1.1 hours per training comes from (an estimate until Task 1).** The text model has 752 million weights, 254 million of them in the word table, so reading a token costs about 2 × 498 M ≈ 1 billion operations. With 5,500 tokens before a loop, and four times the work of reading (once forward, once again to save memory, about twice backward), one example is 22 trillion operations. At an assumed 2.5 trillion per second that is 9 s; 900 examples take 2.2 hours on one T4, and two trainings run side by side.
+**Where 1.1 hours per training comes from (an estimate until Task 1).** The text model has 752 million weights, 254 million of them in the word table, so reading a token costs about 2 × 498 M ≈ 1 billion operations. With 5,500 tokens before a loop, and four times the work of reading (once forward, once again to save memory, about twice backward), one example is 22 trillion operations. At an assumed 2.5 trillion per second that is 9 s; 900 examples take 2.2 hours on one T4, and two trainings run side by side. The review of 2026-12-23 found that the pass of the original over all loops and the looks at the held-out examples were missing here. They make it about 3.4 hours per training, so 1.7 instead of 1.1 hours, and **about 12 hours more in all**. The table is corrected after the trial, with measured numbers.
 
 **Savings, in this order:** no early-stop check for the two models of row 7, only with the owner's agreement, because it departs from a rule we fixed (6 to 11 h); one seed instead of three for *Other weights* (about 5 h); leave out *Same direction* (20 to 32 h with its tests). *Same weights* stays complete.
 
@@ -88,8 +88,10 @@ Already part of the plan from here on:
 
 **The places.**
 - *Same weights:* every weight that differs between the base and the frozen edit, over all its parents (`release::chain`), not only its last step. *n* is their number.
-- *Same direction:* each edited column w becomes w − s(v̂·w)v̂ if the edit uses `remove`, or w + s·v̂ if it uses `add`. v and s are trained, with as many directions and strengths as the hand edit has. s starts at 0, v at a random direction. Dropped if the edit has another form.
+- *Same direction:* each edited column w becomes w − s(v̂·w)v̂ if the edit uses `remove`, or w + s·v̂ if it uses `add`. v and s are trained, with as many directions and strengths as the hand edit has. s starts at 0. v starts at the best direction for the first examples, because small steps hardly turn a random one. s counts √(column length) times, so that one step moves a column about as far as in *Same weights*. The list of places holds the edited columns as a whole (`places --whole-columns`), so this model may change slightly more than *n* weights. Dropped if the edit has another form.
 - *Other weights:* as many matrices of the same kind, with as many columns in each, drawn at random over all layers, without any hand-edited column. Each of the three seeds draws its own places, so the result isn't one lucky draw. If the edit changes rows or single weights, those are drawn instead.
+
+Only BF16 weights can be listed. `A_log` and `linear_attn.norm.weight` are F32 in the original's file, so neither an edit nor a training can change them.
 
 **Precision.** Everything in F32: T4s have no BF16, and F32 is what we test with. At the end the new values are rounded to BF16. A change can vanish in rounding (near 0.01, neighbouring BF16 values are 0.00006 apart), so the program reports how many did, and measures its training goal again after rounding.
 
@@ -102,8 +104,10 @@ Already part of the plan from here on:
 
    goal = average over c of −log σ((z_c − z_r) − (z⁰_c − z⁰_r)) + KL(original ‖ model) over all other tokens
 
-   The second part keeps the rest as it was. One pass over the examples, 8 per step. A tenth of the questions is held out; training stops when an alternative beats *r* in 35 % of those examples, the value Liquid AI reports. This is our own version, not their method.
+   The second part keeps the rest as it was. One pass over the examples, 8 per step. A tenth of the questions is held out; training stops when 35 % of all pairs of an alternative and *r* go to the alternative, the measure and the value Liquid AI reports. If the original already reaches that, the rule isn't used. This is our own version, not their method.
 2. *The model's own right answers.* Ordinary next-token training on finished answers that were scored right, three passes, one answer per step. The scores are computed in pieces of 1,024 tokens to save memory.
+
+**Length.** Examples above 12,000 tokens are left out and counted, for all models alike. Task 1 checks that this length fits in memory.
 
 **Settings.** Four learning rates, 0.00001, 0.00003, 0.0001 and 0.0003, for each way: 8 settings for *Same weights*. The other two models use the better way and get the same four learning rates, so no model gets more tries within its way. Task 1 may move the four rates together by one fixed factor, never by looking at answers.
 
@@ -118,11 +122,11 @@ Already part of the plan from here on:
 **Files:**
 - Create: `kaggle/train-check/job.json`, `kaggle/train-check/run.py`, `docs/results/m7-training-trial.md`
 
-- [ ] **Step 1:** Search again for studies that did the same, and read the four works in section 2 of the design in full. Look the versions above up again and pin them.
-- [ ] **Step 2:** On the laptop's CPU, with 200 tokens: compare a few gradients from PyTorch with ones measured by changing a weight slightly and computing again.
-- [ ] **Step 3: Ask the owner, then run on Kaggle.** Uses made-up text and, as places, 64 random columns of one `down_proj` in the first layer (the most expensive case). Print the versions, the supported GPU types and whether `fla` is there. Measure seconds and peak memory for one full step at 2,048, 5,500 and 12,000 tokens; then again with `fla==0.6.2`, and the difference between both results.
+- [x] **Step 1:** Search again for studies that did the same, and read the four works in section 2 of the design in full. Look the versions above up again and pin them.
+- [x] **Step 2:** On the laptop's CPU, with 200 tokens: compare a few gradients from PyTorch with ones measured by changing a weight slightly and computing again.
+- [ ] **Step 3: Ask the owner, then run on Kaggle.** Uses made-up text and, as places, 64 random columns of one `down_proj` in the first layer (the most expensive case). Print the versions, the supported GPU types and whether `fla` is there. Measure seconds and peak memory for one full step at 2,048, 5,500 and 12,000 tokens; then again with `flash-linear-attention==0.6.2` (the package that contains `fla`), and the difference between both results.
 - [ ] **Step 4:** Decide by these rules. `fla` is used only if it is at least 1.5 times faster and its scores differ by less than our reference check allows. If 5,500 tokens take more than 20 s, or 12,000 don't fit: the model still reads the whole text, but gradients cover only the last 1,024 tokens, with the cache carrying the rest and without checkpointing. The text is never cut at the front, because then the model wouldn't see the question.
-- [ ] **Step 5:** Two short trainings of 20 steps on loops from the early-stop check (run `20261222-191811-generate-base`, practice questions outside sets 1 and 2), with the smallest and the largest learning rate: the goal must fall, and nothing may blow up. This may move the four rates.
+- [ ] **Step 5:** Through `zerograd job make train --limit-steps 20`, so after the fixes have moved into the project: two short trainings of 20 steps on loops from the early-stop check (run `20261222-191811-generate-base`, practice questions outside sets 1 and 2), with the smallest and the largest learning rate: the goal must fall, and nothing may blow up. This may move the four rates.
 - [ ] **Step 6:** Write down the numbers and the new cost table. The owner decides whether to go on.
 - [ ] **Commit** (owner): `check that Kaggle's GPUs can train the model`
 
