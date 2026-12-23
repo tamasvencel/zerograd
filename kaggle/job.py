@@ -208,7 +208,12 @@ def push(job: str, spec: dict, run_id: str | None = None) -> None:
     if spec["gpu"]:
         args += ["--accelerator", "NvidiaTeslaT4"]
     print(f"script: {len(script) / 1024:.0f} KB")
-    print(kaggle(*args).strip())
+    answer = kaggle(*args).strip()
+    print(answer)
+    # Kaggle's program ends without an error also when the job wasn't taken, or
+    # when it left out an input. Then "wait" and "fetch" would see an older job.
+    if "successfully pushed" not in answer or "not valid" in answer:
+        sys.exit("Kaggle didn't take the job as it is; see its answer above")
 
 
 def status_of(ref: str) -> str:

@@ -28,6 +28,16 @@ def take_big(spec, archive, job):
                 sys.exit(f"{name} in the dataset is not this job's: found {found}, expected {expected}")
 
 
+def job_id(job):
+    """Says which job this is: the same as `job_id` in crates/zerograd/src/job.rs."""
+    data = b""
+    for name in ("spec.json", "answers.jsonl"):
+        file = job / name
+        found = hashlib.sha256(file.read_bytes()).hexdigest() if file.exists() else "none"
+        data += f"{name} {found}\n".encode()
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
 def main():
     root, bin_dir, run_dir = TMP / "project", TMP / "bin", WORK / "run"
     job = root / "job"
@@ -36,6 +46,8 @@ def main():
     spec = json.loads((job / "spec.json").read_text(encoding="utf-8"))
     if spec["big"]:
         take_big(spec, find_input("inputs.bin"), job)
+    RESULTS["job"] = job_id(job)
+    save_results()
     rust = find_input("zerograd").parent
     check_source(spec, json.loads((rust.parent / "results.json").read_text()))
 
@@ -52,7 +64,11 @@ def main():
         shutil.copytree(job / "releases", root / "releases")
 
     # Kaggle's input folders are read-only and lose the "executable" flag, so copy the programs.
-    for folder in (rust, find_input("llama-server").parent):
+    llama = find_input("llama-server").parent
+    if (llama.parent / "results.json").exists():  # says nothing for builds from before 2026-12-24
+        built = json.loads((llama.parent / "results.json").read_text()).get("llama", LLAMA_COMMIT)
+        assert built == LLAMA_COMMIT, f"llama-server was built from {built}: python kaggle/job.py push build-llama"
+    for folder in (rust, llama):
         shutil.copytree(folder, bin_dir, dirs_exist_ok=True)
     for f in bin_dir.iterdir():
         f.chmod(0o755)
