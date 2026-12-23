@@ -17,12 +17,12 @@
 | Part | Claude usage | Kaggle GPU |
 |---|---|---|
 | 1. Fixes found on the way | small | – (one rebuild on CPU) |
-| 2. Authoring, up to 50 practice runs | **heavy**: Opus 5.6 at max effort, in many short sessions | about 0.5 h for 256 answers, 1 h for 512; **20 to 35 h** in all |
+| 2. Authoring, up to 50 practice runs | **heavy**: Opus 5.6 at max effort, in many short sessions | about 1 h for 256 answers, 2 h for 512; **40 to 55 h** in all if the runs loop as much as the original, less for edits that work |
 | 3. Freezing | small | under 1 h |
-| 4. Final test of our edit, with its own early-stop check | small | **15 to 25 h** with early stopping, up to 45 h without |
+| 4. Final test of our edit, with its own early-stop check | small | **about 25 h** with early stopping, up to 45 h without |
 | 5. MIT's edit: the same test, then the comparison | moderate | the same |
 
-The GPU hours are estimates. A practice run's price assumes about 5,000 tokens per answer with early stopping, at 2.7 million tokens per hour. For the final tests: a model that loops in a third of 5,720 answers, as MIT reports for its edit, writes about 60 million tokens in loops alone without early stopping, about 30 hours. With 30 hours a week, parts 2 to 5 take three to five weeks.
+The GPU hours are estimates from the original model's tests. With early stopping it writes about 7,000 tokens per GSM8K answer and 9,500 per MATH answer, at about 2.1 million tokens per hour with the start-up. For the final tests: a model that loops in a third of 5,720 answers, as MIT reports for its edit, writes about 60 million tokens in loops alone without early stopping, about 30 hours. With 30 hours a week, parts 2 to 5 take four to five weeks.
 
 **Before every GPU job longer than an hour, the owner is asked first.** For authoring, the owner can approve a weekly number of hours once instead of every job.
 
