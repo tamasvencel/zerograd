@@ -61,12 +61,19 @@ The GPU hours are estimates. A practice run's price assumes about 5,000 tokens p
 ### Task 1: Fixes found on the way
 
 **Files:**
-- Modify: whatever the review during Plan 4's big jobs found; `author/README.md`
+- Modify: `crates/zerograd/src/` and its tests, `edits/README.md`, `author/README.md`
 
-- [ ] **Step 1:** `generate` prints a speed that leaves out answers still being written when the time is up, so it looks far too slow in a job that stops early. Say so in the output, or count them. Test: `speed_counts_unfinished_answers`.
-- [ ] **Step 2:** `pick --without <file>` leaves out questions that are already in another file. Without it, about 9 of the 512 questions in set 2 would also be in set 1. Test: `picked_questions_are_new`. The guide's table gets the option too.
-- [ ] **Step 3:** `cargo test`, the real-model tests, and one rebuild on Kaggle.
-- [ ] **Step 4:** The owner checks that `runs/` holds only runs the author may see totals of, and turns author mode on with `--knows author/PRIOR.md`.
+A review of the whole code by five independent reviewers (2026-12-23) found no wrong weight and no wrong score, but gaps that matter before the author starts. The fixes are made and tested in a separate copy, `target/next`, because Kaggle's programs only accept the source they were built from. They move into the project once GSM8K has been sent.
+
+- [ ] **Step 1: What the author can see.** Only its own files and runs: `check` and `apply` could print any file, and the owner's recordings and vectors were readable without costing practice runs. A refunded run is no longer readable, and continuing a paid run is free. Tests: `only_the_authors_own_files_are_read`, `only_own_runs_can_be_looked_into`, `author_sees_only_own_recordings`.
+- [ ] **Step 2: Recordings and labels.** A text goes to one half as a whole, together with other answers to its question; loops start at the exact token; `label` says what it leaves out. Tests: `a_text_is_never_in_both_halves`, `a_new_stretch_inside_a_loop_does_not_move_its_start`.
+- [ ] **Step 3: Edits.** `check` shows what every statement changed; `verify` does the edit again and checks the base's files; `import` lists settings that differ. Tests: `check_says_what_each_statement_does`, `verify_notices_changes_outside_the_patch`, `import_says_which_settings_differ`.
+- [ ] **Step 4: Scores** remember the key they were made with and how often a checker failed. Test: `scores_remember_the_key_and_the_failures`.
+- [ ] **Step 5: Jobs.** `fetch` refuses the output of an earlier job, and `fetch --unfinished` keeps the answers of a stopped one. Tests: `both_sides_agree_on_which_job_it_is`, `answers_of_a_stopped_job_are_kept`.
+- [ ] **Step 6: Smaller ones.** `pick --without <file>` leaves out questions that are already in another file (about 9 of set 2's 512 would also be in set 1), and `generate`'s speed counts unfinished answers. Tests: `picked_questions_are_new`, `time_limit_drops_running_answers`.
+- [ ] **Step 7:** Correct `edits/README.md` and `author/README.md`: normalisation weights are stored as w and used as 1 + w, the word table is used twice, the row order of `q_proj` and `in_proj_qkv`, the limit of 16,777,216 weights, and that the owner scores a run once after fetching it.
+- [ ] **Step 8:** Move the fixes into the project. `cargo test`, the real-model tests, and one rebuild on Kaggle.
+- [ ] **Step 9:** The owner checks that `runs/` holds only runs the author may see totals of, and turns author mode on with `--knows author/PRIOR.md`.
 - [ ] **Commit** (owner): one line per fix.
 
 ### Task 2: Authoring
