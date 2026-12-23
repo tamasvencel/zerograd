@@ -29,7 +29,7 @@ Commands marked *owner* only work with author mode off, so they come after the s
 | Step | Command | Practice runs |
 |---|---|---|
 | Pick practice questions | `zerograd pick --count 256 --seed 1 --out edits/set1.jsonl` | 0 |
-| Prepare a job that answers them | `zerograd job make generate <model> --problems edits/set1.jsonl --parallel 16 --stop-loops` | 1 per 512 answers |
+| Prepare a job that answers them | `zerograd job make generate <model> --problems edits/set1.jsonl --parallel 24 --stop-loops` | 1 per 512 answers |
 | *Owner:* send it, and later get the results | `zerograd job push <run>`, `zerograd job fetch <run>` | 0 |
 | How many are right, how many loop | `zerograd score <run>`, `zerograd compare <run A> <run B>` | 0 |
 | Read some answers | `zerograd answers <run>`, `zerograd answers <run> <id>` | 0 |

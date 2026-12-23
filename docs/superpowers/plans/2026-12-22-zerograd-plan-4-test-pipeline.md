@@ -27,7 +27,7 @@ Check `/usage` before each task. **The GPU hours are estimates.** We have measur
 
 Where the numbers come from: the full test has 5,720 answers (500 × 4, 1,319 × 2, 541 × 2). If about 5,000 of them loop to 32,768 tokens, that is 164 million tokens, and both T4s together make about 3.2 million per hour in F16. The low estimate assumes that a loop is noticed after 4,000 to 8,000 tokens.
 
-**Measured on 2026-12-22** (F32, tokens picked on the GPU, 24 answers per GPU): about 2.1 million tokens per hour for full-length answers and up to 2.9 million for short ones. The early-stop check should take 5.5 to 6.5 hours. The full test should take 8 to 16 hours with early stopping; the check will show where loops are noticed. See [m4-kaggle-speed.md](../../results/m4-kaggle-speed.md).
+**Measured on 2026-12-22** (F32, tokens picked on the GPU, 24 answers per GPU): about 2.1 million tokens per hour for full-length answers and up to 2.9 million for short ones. The early-stop check should take 5.5 to 6.5 hours. The full test was put at 8 to 16 hours with early stopping. **After the check** (2026-12-23): loops are noticed later than assumed, after about 7,000 to 8,000 tokens, and long jobs reach about 450 to 580 tokens per second. That makes 9 to 12 hours for MATH-500, 9 to 11 for GSM8K and 4 to 6 for IFEval, **22 to 29 in all**. See [m4-kaggle-speed.md](../../results/m4-kaggle-speed.md).
 
 **Before every GPU job longer than an hour, the owner is asked first.**
 
@@ -293,9 +293,9 @@ Decisions:
 - Modify: `src/loops.rs` (`CHOSEN`, only if the first rule fails)
 
 - [x] **Step 1:** Write the rule and the three settings from this plan into the results file, before the run.
-- [ ] **Step 2: Ask the owner, then run** `data/practice/check.jsonl` (400 questions, 1 answer each) on the original model: F32, 24 parallel, 32,768 tokens, no early stopping. Expected: 4 to 7 GPU hours, in one or two jobs.
-- [ ] **Step 3:** Run `loop-check <run>`. Expected: at least 300 flagged answers and fewer than 1 % of them finished anyway. If the first setting fails, the next one decides, as fixed above.
-- [ ] **Step 4:** Write down all counts, also for the settings that weren't needed, the tokens saved, and the new estimate for the full test. If `CHOSEN` changed, build the Kaggle programs again.
+- [x] **Step 2: Ask the owner, then run** `data/practice/check.jsonl` (400 questions, 1 answer each) on the original model: F32, 24 parallel, 32,768 tokens, no early stopping. Expected: 4 to 7 GPU hours, in one or two jobs.
+- [x] **Step 3:** Run `loop-check <run>`. Expected: at least 300 flagged answers and fewer than 1 % of them finished anyway. If the first setting fails, the next one decides, as fixed above.
+- [x] **Step 4:** Write down all counts, also for the settings that weren't needed, the tokens saved, and the new estimate for the full test. If `CHOSEN` changed, build the Kaggle programs again.
 - [ ] **Commit** (owner): `check that answers stopped as loops would never have finished`
 
 ---
@@ -308,7 +308,7 @@ Decisions:
 - [ ] **Step 1: Ask the owner, with the new estimate.** If it is above 25 GPU hours, offer the choice between spreading it over two weeks and taking fewer samples.
 - [ ] **Step 2: Run** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as separate jobs, F32, 24 parallel, 32,768 tokens, with the early-stop decision of Task 6. Outside author mode, so no practice runs are used.
 - [ ] **Step 3:** `score` each run. Compare with MIT's four numbers by the rule fixed above.
-- [ ] **Step 4:** If they match, the variant is fixed for all later tests. If not, look for the reason in this order, on practice questions only: the added line in the question, the sampler order, the chat template. Any new full test needs the owner's decision.
+- [ ] **Step 4:** If they match, the variant is fixed for all later tests. If not, look for the reason in this order, on practice questions only: the added line in the question, the presence penalty (llama.cpp also counts the question's tokens, while vLLM and OpenAI-style servers count only generated ones; noticed on 2026-12-22, before any result), the sampler order, the chat template. Any new full test needs the owner's decision.
 - [ ] **Step 5:** Write down all variants with intervals, loop rates, GPU hours and the decision. Totals only.
 - [ ] **Commit** (owner): `measure the original model on all three benchmarks and compare with MIT`
 

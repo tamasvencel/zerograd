@@ -22,6 +22,7 @@ This text is the first entry of the exposure log. The author is Claude (Opus 5.6
 
 - The model is Qwen3.5-0.8B: 24 layers, 1,024 numbers per token between layers, 3,584 neurons per MLP.
 - The goal of phase 1 is the same as MIT's: fewer answers that loop until the token limit, by changing weights by hand, without training or gradients.
+- Answers are stopped early once 90 % of their last 2,048 tokens repeat 16-token sequences from earlier in the answer. This was checked on 400 practice questions with the original model (2026-12-23): 350 answers were flagged as loops, none of them finished by itself, and 40 of the 400 finished.
 - The author has not seen MIT's edited weights or their logs, and must not look at them before our own edit is frozen.
 
 ## From the author's own training

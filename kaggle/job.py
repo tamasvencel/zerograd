@@ -216,8 +216,15 @@ def status_of(ref: str) -> str:
 
 
 def wait(ref: str) -> None:
+    failed = 0
     while True:
-        status = status_of(ref)
+        # The internet can drop out for a while during a job of several hours.
+        answer = ask("kernels", "status", ref)
+        failed = 0 if answer else failed + 1
+        if not answer and failed < 240:  # two hours
+            time.sleep(30)
+            continue
+        status = answer.strip().splitlines()[-1] if answer else status_of(ref)
         if not re.search("RUNNING|QUEUED|NEW_SCRIPT", status):
             print(status)
             sys.exit(0 if "COMPLETE" in status else 1)
