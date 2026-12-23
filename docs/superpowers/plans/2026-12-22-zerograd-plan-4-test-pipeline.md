@@ -253,7 +253,7 @@ Decisions:
 - [ ] **Commit** (owner): `score answers with the standard maths and instruction checkers`
 
 **Result (2026-12-22):** the official answers scored against themselves are 100 % right (MATH-500 500 of 500, GSM8K 1,319 of 1,319, pool 1,500 of 1,500 drawn at random). As a counter-check, 3 of 500 pass when every MATH-500 question gets the answer of the one before it, and 2 of those answers are the same anyway. A made-up answer of 120,000 characters takes about a second. All of Google's own 41 tests pass. Decided while building, before any real answer was scored:
-- `math-verify` looks for `\boxed{}` first, because the questions ask for it. If there are several, the last one counts.
+- `math-verify` looks for `\boxed{}` first, because the questions ask for it. If there are several, the last one counts, but boxes right next to each other without `$` around them count together as a list. That is `math-verify`'s own rule, and it stays as it is (decided on 2026-12-23, before any test was scored).
 - Four worker processes instead of one.
 - `score.py` first checks that the checkers work at all. Otherwise a missing package would make every answer wrong.
 - Google's checker picks a random letter for one question whose own letter isn't valid. The random seed is fixed before each check, so every answer and every model gets the same letter. Google's code is unchanged.

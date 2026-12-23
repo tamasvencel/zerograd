@@ -7,8 +7,10 @@ Writes one line per answer: {"id", "sample", "<variant>": true or false, ...}.
 Prints counts only, never an answer.
 
 Variants. Maths: `final` looks only at the text after </think>, `whole` at all
-of it; the last answer found counts. IFEval: strict or loose checking, of the
-text after </think> or of all of it.
+of it. The last \\boxed{} counts; boxes right next to each other, without $ around
+them, count together as a list. That is math-verify's own rule, kept as it is.
+IFEval: strict or loose checking, of the text after </think> or of all of it.
+Every variant is checked on its own, so trouble with one can't spoil another.
 """
 
 import functools
@@ -23,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 IFEVAL = Path(__file__).resolve().parents[2] / "third_party/ifeval"
-LIMIT = 30  # seconds per answer
+LIMIT = 30  # seconds per answer and variant
 WORKERS = 4
 MATH = ["final", "whole"]
 INSTRUCTIONS = ["strict_final", "loose_final", "strict_whole", "loose_whole"]
@@ -70,22 +72,22 @@ def follows(key: dict, text: str, how: str) -> bool:
     return test(task, {key["prompt"]: text}).follow_all_instructions
 
 
-def check(key: dict, text: str) -> dict:
-    """Right or wrong, per variant."""
-    parts = {"final": final(text), "whole": text}
-    if key["kind"] == "math":
-        return {v: parts[v] is not None and same_answer(key["answer"], parts[v]) for v in MATH}
-    if key["kind"] == "ifeval":
-        result = {}
-        for v in INSTRUCTIONS:
-            how, part = v.split("_")
-            result[v] = parts[part] is not None and follows(key, parts[part], how)
-        return result
-    raise ValueError(f"unknown kind {key['kind']!r}")
+def variants(key: dict) -> list[str]:
+    return {"math": MATH, "ifeval": INSTRUCTIONS}[key["kind"]]
+
+
+def check(key: dict, text: str, variant: str) -> bool:
+    """Right or wrong in one variant."""
+    how, _, part = variant.rpartition("_")
+    if part == "final":
+        text = final(text)
+        if text is None:
+            return False
+    return follows(key, text, how) if how else same_answer(key["answer"], text)
 
 
 def serve(check, pipe) -> None:
-    logging.disable(logging.WARNING)
+    logging.disable(logging.CRITICAL)  # Google's code logs whole answers as errors
     while True:
         try:
             job = pipe.recv()
@@ -116,12 +118,12 @@ class Worker:
             self.pipe.close()
             self.process = None
 
-    def run(self, key: dict, text: str) -> tuple[dict | None, str | None]:
+    def run(self, key: dict, text: str, variant: str) -> tuple[bool | None, str | None]:
         """The result, or None and what went wrong."""
         if self.process is None:
             self.start()
         try:
-            self.pipe.send((key, text))
+            self.pipe.send((key, text, variant))
             if self.pipe.poll(self.limit):
                 return self.pipe.recv()
             problem = "too slow"
@@ -132,29 +134,31 @@ class Worker:
 
 
 def score(answers, keys: dict, worker=Worker) -> tuple[list[dict], Counter]:
-    """One line per answer, in the same order, and what went wrong how often."""
+    """One line per answer, in the same order, and how often what went wrong where."""
     free, problems = queue.SimpleQueue(), Counter()
     workers = [worker() for _ in range(WORKERS)]
     for w in workers:
         free.put(w)
 
-    def one(answer: dict) -> tuple[dict, str | None]:
+    def one(answer: dict) -> tuple[dict, list[str]]:
         key = keys[answer["id"]]
+        line, failed = {"id": answer["id"], "sample": answer["sample"]}, []
         w = free.get()
         try:
-            result, problem = w.run(key, answer["text"])
+            for v in variants(key):
+                right, problem = w.run(key, answer["text"], v)
+                line[v] = bool(right)  # a failure counts as wrong
+                if problem:
+                    failed.append(f"{v}, {problem}")
         finally:
             free.put(w)
-        if result is None:  # counts as wrong
-            result = dict.fromkeys(MATH if key["kind"] == "math" else INSTRUCTIONS, False)
-        return {"id": answer["id"], "sample": answer["sample"]} | result, problem
+        return line, failed
 
     lines = []
     with ThreadPoolExecutor(WORKERS) as pool:
-        for line, problem in pool.map(one, answers):
+        for line, failed in pool.map(one, answers):
             lines.append(line)
-            if problem:
-                problems[problem] += 1
+            problems.update(failed)
     for w in workers:
         w.stop()
     return lines, problems
@@ -170,14 +174,14 @@ def self_test(kinds: set) -> None:
     """Stops if a checker doesn't work here. Otherwise every answer would count as wrong."""
     done = "Hmm.\n</think>\n\n"
     task = {"prompt": "Write.", "instruction_id_list": ["length_constraints:number_sentences"], "kwargs": [{"relation": "at least", "num_sentences": 2}]}
-    if "math" in kinds and not check({"kind": "math", "answer": "0.5"}, done + r"\boxed{\frac{1}{2}}")["final"]:
+    if "math" in kinds and not check({"kind": "math", "answer": "0.5"}, done + r"\boxed{\frac{1}{2}}", "final"):
         sys.exit("math-verify doesn't work here")
-    if "ifeval" in kinds and not check({"kind": "ifeval"} | task, done + "One is here. Two is there.")["strict_final"]:
+    if "ifeval" in kinds and not check({"kind": "ifeval"} | task, done + "One is here. Two is there.", "strict_final"):
         sys.exit("the IFEval checker doesn't work here")
 
 
 def main() -> None:
-    logging.disable(logging.WARNING)
+    logging.disable(logging.CRITICAL)
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     keys = {k["id"]: k for k in read(sys.argv[2])}

@@ -12,22 +12,28 @@ from pathlib import Path
 import score
 
 
+def every(key: dict, text: str) -> dict:
+    return {v: score.check(key, text, v) for v in score.variants(key)}
+
+
 def math(gold: str, text: str) -> dict:
-    return score.check({"kind": "math", "answer": gold}, text)
+    return every({"kind": "math", "answer": gold}, text)
 
 
 def boxed(answer: str) -> str:
     return f"Thinking.\n</think>\n\nThe answer is $\\boxed{{{answer}}}$."
 
 
-def fake_check(key: dict, text: str) -> dict:
+def fake_check(key: dict, text: str, variant: str) -> bool:
+    if variant == "final":
+        return text != "both wrong"
     if text == "hang":
         time.sleep(60)
     if text == "crash":
         os._exit(3)
     if text == "error":
         raise RecursionError
-    return {"final": True, "whole": True}
+    return True
 
 
 class FastWorker(score.Worker):
@@ -49,6 +55,13 @@ class Score(unittest.TestCase):
         self.assertTrue(math("7", boxed("5") + "\nNo, wait: the final answer is $\\boxed{7}$. I hope it is correct.")["final"])
         self.assertFalse(math("5", boxed("5") + "\nNo, wait: $\\boxed{7}$, and not 5.")["final"])
 
+    def test_neighbouring_boxes_are_a_list(self):
+        # math-verify's own rule: right for "x = 1 and y = 2", strict for "5? No, 7".
+        done = "Hm.\n</think>\n\n"
+        self.assertFalse(math("7", done + r"So \boxed{5}? No, wait, it is \boxed{7}")["final"])
+        self.assertTrue(math("7", done + r"So $\boxed{5}$? No, wait, it is $\boxed{7}$")["final"])
+        self.assertTrue(math("1,2", done + r"$x=\boxed{1}$ and $y=\boxed{2}$")["final"])
+
     def test_thinking_is_not_the_answer(self):
         text = r"So it is \boxed{7}." + "\n</think>\n\nI don't know."
         self.assertEqual(math("7", text), {"final": False, "whole": True})
@@ -57,13 +70,14 @@ class Score(unittest.TestCase):
         self.assertEqual(math("7", r"So it is \boxed{7}. Wait, let me check. Wait,"), {"final": False, "whole": True})
         self.assertEqual(math("7", ""), {"final": False, "whole": False})
 
-    def test_a_hanging_answer_counts_as_wrong(self):
+    def test_trouble_in_one_variant_stays_there(self):
         texts = ["ok", "hang", "ok", "crash", "error"] + ["ok"] * 10
         answers = [{"id": str(i), "sample": 0, "text": t} for i, t in enumerate(texts)]
         lines, problems = score.score(answers, {str(i): {"kind": "math"} for i in range(len(texts))}, FastWorker)
-        self.assertEqual([l["final"] for l in lines], [t == "ok" for t in texts])
+        self.assertEqual([l["whole"] for l in lines], [t == "ok" for t in texts])
+        self.assertTrue(all(l["final"] for l in lines))
         self.assertEqual([l["id"] for l in lines], [a["id"] for a in answers])
-        self.assertEqual(problems, {"too slow": 1, "crashed": 1, "RecursionError": 1})
+        self.assertEqual(problems, {"whole, too slow": 1, "whole, crashed": 1, "whole, RecursionError": 1})
 
     def test_ifeval_matches_google(self):
         cases = [
@@ -74,18 +88,18 @@ class Score(unittest.TestCase):
         ]
         for ids, kwargs, good, bad in cases:
             key = {"kind": "ifeval", "prompt": "Write something.", "instruction_id_list": ids, "kwargs": kwargs}
-            right = score.check(key, f"Hmm, let me think.\n</think>\n\n{good}")
+            right = every(key, f"Hmm, let me think.\n</think>\n\n{good}")
             self.assertTrue(right["strict_final"] and right["loose_final"], ids)
             self.assertFalse(right["strict_whole"], ids)
-            wrong = score.check(key, f"Hmm.\n</think>\n\n{bad}")
+            wrong = every(key, f"Hmm.\n</think>\n\n{bad}")
             self.assertFalse(wrong["strict_final"] or wrong["loose_final"], ids)
-            self.assertFalse(score.check(key, good)["strict_final"], "never finished thinking")
+            self.assertFalse(score.check(key, good, "strict_final"), "never finished thinking")
 
     def test_the_same_answer_gets_the_same_score(self):
         # "#" is not a letter, and then Google's code picks one at random.
         key = {"kind": "ifeval", "prompt": "Write.", "instruction_id_list": ["keywords:letter_frequency"],
                "kwargs": [{"letter": "#", "let_frequency": 1, "let_relation": "at least"}]}
-        results = [score.check(key, "Hm.\n</think>\n\nabcdefghijklm") for _ in range(30)]
+        results = [every(key, "Hm.\n</think>\n\nabcdefghijklm") for _ in range(30)]
         self.assertTrue(all(r == results[0] for r in results))
 
     def test_the_whole_script(self):
@@ -104,6 +118,15 @@ class Score(unittest.TestCase):
             lines = [json.loads(line) for line in Path(paths[2]).read_text(encoding="utf-8").splitlines()]
         self.assertEqual([l["strict_final"] for l in lines[:8]], [False, True] * 4)
         self.assertTrue(lines[8]["final"])
+
+    def test_no_answer_is_printed(self):
+        key = {"id": "l", "kind": "ifeval", "prompt": "Write.", "instruction_id_list": ["language:response_language"], "kwargs": [{"language": "hi"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [str(Path(folder) / name) for name in ("answers", "key", "out")]
+            Path(paths[0]).write_text(json.dumps({"id": "l", "sample": 0, "text": "987 654 321", "tokens": []}) + "\n", encoding="utf-8")
+            Path(paths[1]).write_text(json.dumps(key) + "\n", encoding="utf-8")
+            r = subprocess.run([sys.executable, score.__file__, *paths], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_googles_own_tests_pass(self):
         code = (
