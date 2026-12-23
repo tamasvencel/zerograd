@@ -1,0 +1,1 @@
+{ "slug": "zerograd-train-check", "gpu": true, "source": true, "inputs": [], "timeout": 2700 }

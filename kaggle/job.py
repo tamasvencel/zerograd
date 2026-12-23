@@ -44,7 +44,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / "reference" / "kaggle"
-SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "vendor", "kaggle"]
+SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases", "models/base.json", "vendor", "kaggle", "tools/train"]
 MAX_SCRIPT = 1_000_000  # characters; Kaggle refuses bigger scripts
 INPUTS = "zerograd-inputs"  # the private dataset for large files
 

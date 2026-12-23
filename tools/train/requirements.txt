@@ -1,0 +1,3 @@
+# On Kaggle, PyTorch is the preinstalled one.
+transformers==5.27.1
+safetensors==0.8.0
