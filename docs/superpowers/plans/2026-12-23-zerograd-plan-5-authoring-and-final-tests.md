@@ -1,0 +1,122 @@
+# zerograd Plan 5: writing our own weight edit, and the final tests — Implementation Plan
+
+> **For agentic workers:** Two kinds of sessions work on this plan. The *author* is Claude Opus 5.6 at max effort in the restricted session (`author/start.py`); it sees only `edits/` and what zerograd prints. The *coding session* is Claude in the main project; it sends jobs, writes documents and never shows the author anything outside zerograd. Use superpowers:executing-plans. Never run git; the owner handles all git operations. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** one weight edit of our own that makes Qwen3.5-0.8B loop less and answer more questions correctly, found within 50 practice runs, and then tested fairly next to the original model and MIT's edit.
+
+**Architecture:** no new programs. The author works in rounds: answer practice questions, look at where loops start, record the model's internal values there, find a direction, write an edit, test it on the same questions. The rules for choosing the final edit are fixed here, before the first round.
+
+**Tech Stack:** as Plan 4.
+
+**Spec:** [docs/superpowers/specs/2026-11-29-zerograd-design.md](../specs/2026-11-29-zerograd-design.md), milestones M5 and M6, sections 7.10, 7.11, and steps 4 to 7 of 8.2.
+
+**Starts when:** the original model's full test (Plan 4, Task 7) matches MIT's numbers, or the owner accepts a documented difference.
+
+## Cost
+
+| Part | Claude usage | Kaggle GPU |
+|---|---|---|
+| 1. Fixes found on the way | small | – (one rebuild on CPU) |
+| 2. Authoring, up to 50 practice runs | **heavy**: Opus 5.6 at max effort, in many short sessions | about 0.5 h for 256 answers, 1 h for 512; **20 to 35 h** in all |
+| 3. Freezing | small | under 1 h |
+| 4. Final test of our edit, with its own early-stop check | small | **15 to 25 h** with early stopping, up to 45 h without |
+| 5. MIT's edit: the same test, then the comparison | moderate | the same |
+
+The GPU hours are estimates. A practice run's price assumes about 5,000 tokens per answer with early stopping, at 2.7 million tokens per hour. For the final tests: a model that loops in a third of 5,720 answers, as MIT reports for its edit, writes about 60 million tokens in loops alone without early stopping, about 30 hours. With 30 hours a week, parts 2 to 5 take three to five weeks.
+
+**Before every GPU job longer than an hour, the owner is asked first.** For authoring, the owner can approve a weekly number of hours once instead of every job.
+
+## Global Constraints
+
+- All global constraints of Plans 1 to 4 still hold.
+- "**Practice limit**: 50 practice runs. Every run whose results the author sees counts; zerograd refuses the 51st."
+- "MIT's files are downloaded only after our edit is frozen."
+- The author gets no hints from the coding session: no ideas about layers, neurons or directions, and no results it didn't get from zerograd. The owner's messages to the author are kept in `edits/notes.md`.
+- Every edit that is tested is kept with its result, also the failed ones. The write-up gives their number.
+- Test questions stay sealed until the edit is frozen. After that, the edit doesn't change, whatever the result.
+
+## Decisions fixed before the first round
+
+**Practice questions.** Set 1 has 256 questions and is used for all comparisons between edits, always against the original model on the same questions. Set 2 has 512 questions that aren't in set 1 and is used only to confirm the finalists. Both are drawn at random from the pool with seeds written down here: 1 and 2.
+
+**What counts as better.** Accuracy on practice questions decides (the scoring variant fixed in Plan 4), because a model that stops early with wrong answers also loops less. Between edits with the same accuracy, the lower loop rate wins, and after that the edit that changes fewer weights.
+
+**A guess at how the 50 runs are used.** The author may deviate, and says why in its notes.
+
+| Runs | For |
+|---|---|
+| 1 to 10 | the original model on set 1, recordings, and first edits at different places and strengths |
+| 11 to 40 | improving the best idea, and at least one clearly different idea |
+| 41 to 46 | two finalists and the original model: set 2 (3 runs) and the damage check (3 runs) |
+| 47 to 50 | reserve |
+
+**Checkpoints.** MIT reported results after 10, 25 and 50 runs. After runs 10 and 25 the author names its best edit so far. Only the final edit gets the full test; the earlier two are kept, so they can be tested later.
+
+**When to freeze.** When a finalist is better than the original on set 2, with a 95 % interval of the accuracy difference above zero, and three edits in a row brought no improvement on set 1, or when the 50 runs are used up. The finalist with the best result on set 2 is frozen, also if it isn't clearly better than the original. A negative result is a result.
+
+**Damage check.** Before freezing, each finalist answers 40 everyday requests that aren't maths, written by the author, next to the original model. If the author finds clearly more broken answers (wrong language, empty, nonsense), that finalist is out. This counts as practice runs.
+
+---
+
+### Task 1: Fixes found on the way
+
+**Files:**
+- Modify: whatever the review during Plan 4's big jobs found; `author/README.md`
+
+- [ ] **Step 1:** `generate` prints a speed that leaves out answers still being written when the time is up, so it looks far too slow in a job that stops early. Say so in the output, or count them. Test: `speed_counts_unfinished_answers`.
+- [ ] **Step 2:** `pick --without <file>` leaves out questions that are already in another file. Without it, about 9 of the 512 questions in set 2 would also be in set 1. Test: `picked_questions_are_new`. The guide's table gets the option too.
+- [ ] **Step 3:** `cargo test`, the real-model tests, and one rebuild on Kaggle.
+- [ ] **Step 4:** The owner checks that `runs/` holds only runs the author may see totals of, and turns author mode on with `--knows author/PRIOR.md`.
+- [ ] **Commit** (owner): one line per fix.
+
+### Task 2: Authoring
+
+- [ ] **Step 1: The first session.** The author reads its guide and `brief`, draws both question sets, and prepares the original model's run on set 1.
+- [ ] **Step 2: Rounds,** as described in `author/README.md`. A session ends when a Kaggle job is prepared. The owner turns author mode off; the owner or the coding session sends the job and fetches the results, seeing only counts; the owner turns author mode on again.
+- [ ] **Step 3: After every session,** the coding session tells the owner in plain words what was tried, from `edits/` and the log: the idea, the edit, the result, the runs left.
+- [ ] **Step 4: Checkpoints** after runs 10 and 25, in `edits/notes.md`.
+- [ ] **Commit** (owner) after every session: `edits/`, `releases/`, `runs/` and `logs/`.
+
+### Task 3: Freezing
+
+**Files:**
+- Create: `docs/analysis-plan.md`
+
+- [ ] **Step 1:** Write the frozen release's id, the number of changed weights, the practice runs used, and how it was chosen.
+- [ ] **Step 2:** Write the comparisons and the success rules from section 8.6 of the spec, before any test runs: accuracy on each benchmark and the MATH-500 loop rate, each as a paired difference to the original model with a 95 % interval. Success is a MATH-500 loop rate below the original's with an interval that excludes zero.
+- [ ] **Step 3:** `zerograd verify` rebuilds the frozen model from the base and gets the same fingerprint.
+- [ ] **Commit** (owner): `freeze our edit and fix how it will be tested`
+
+### Task 4: The final test of our edit
+
+**Files:**
+- Create: `docs/results/m6-our-edit.md`
+
+- [ ] **Step 1: Ask the owner,** with the estimate from the practice runs.
+- [ ] **Step 2:** The early-stop check on the frozen model, with the same 400 questions and rules as for the original. It needs 300 loops to say anything. If the edit works well, 400 questions give fewer. Then the owner chooses: more check questions from the practice pool until there are 300 loops, or the full test without early stopping. The rule itself doesn't change.
+- [ ] **Step 3:** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as for the original model.
+- [ ] **Step 4:** `score` and `compare`. Write down all numbers, also the unwelcome ones.
+- [ ] **Commit** (owner): `test our edit on all three benchmarks`
+
+### Task 5: MIT's edit, opened only now
+
+**Files:**
+- Create: `docs/results/m6-comparison.md`
+
+- [ ] **Step 1:** Download MIT's edited model and their `exp8_math` folder, and write down the versions. `zerograd import` turns the model into a release and lists what they changed.
+- [ ] **Step 2: Ask the owner, then** run the same tests on it. MIT's reported scores should lie inside our intervals.
+- [ ] **Step 3:** Compare the two edits: which layers and neurons, how similar the directions are (cosine), how many weights, how large the changes.
+- [ ] **Step 4:** Write up phase 1: what we did, all results with intervals, how many practice runs and edits it took, and what it doesn't show.
+- [ ] **Commit** (owner): `compare our edit with MIT's`
+
+## Review Focus
+
+1. **An edit that only makes the model give up early** lowers the loop rate without helping. Accuracy decides, not the loop rate.
+2. **Many edits tried on the same 256 questions**: the best one looks better than it is. That is why set 2 exists, and why its result is the one that gets reported from practice.
+3. **A hint that slips to the author** through the owner's or the coding session's messages. All messages are kept.
+4. **The edited model behaves differently under early stopping.** The check is repeated on it.
+5. **A frozen edit that turns out badly.** It is reported as it is; a new attempt would be a new experiment with new practice runs.
+
+## After this plan
+
+Phase 2: the owner picks a direction that goes beyond MIT (section 9 of the spec): hand edits against fine-tuning of the same weights, programming the Gated DeltaNet layers, or adding an exact new skill.
