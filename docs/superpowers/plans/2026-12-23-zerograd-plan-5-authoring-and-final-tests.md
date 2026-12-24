@@ -87,10 +87,10 @@ A review of the whole code by five independent reviewers (2026-12-23) found no w
 ### Task 3: Freezing
 
 **Files:**
-- Create: `docs/analysis-plan.md`
+- Modify: `docs/analysis-plan.md` (the draft of 2026-12-23)
 
 - [ ] **Step 1:** Write the frozen release's id, the number of changed weights, the practice runs used, and how it was chosen.
-- [ ] **Step 2:** Write the comparisons and the success rules from section 8.6 of the spec, before any test runs: accuracy on each benchmark and the MATH-500 loop rate, each as a paired difference to the original model with a 95 % interval. Success is a MATH-500 loop rate below the original's with an interval that excludes zero.
+- [ ] **Step 2:** Read the draft's comparisons and success rules once more against section 8.6 of the spec and fix them, before any test runs: accuracy on each benchmark and the MATH-500 loop rate, each as a paired difference to the original model with a 95 % interval. Success is a MATH-500 loop rate below the original's with an interval that excludes zero.
 - [ ] **Step 3:** `zerograd verify` rebuilds the frozen model from the base and gets the same fingerprint.
 - [ ] **Commit** (owner): `freeze our edit and fix how it will be tested`
 
@@ -112,7 +112,7 @@ A review of the whole code by five independent reviewers (2026-12-23) found no w
 
 - [ ] **Step 1:** Download MIT's edited model and their `exp8_math` folder, and write down the versions. `zerograd import` turns the model into a release and lists what they changed.
 - [ ] **Step 2: Ask the owner, then** run the same tests on it. MIT's reported scores should lie inside our intervals.
-- [ ] **Step 3:** Compare the two edits: which layers and neurons, how similar the directions are (cosine), how many weights, how large the changes.
+- [ ] **Step 3:** Compare the two edits with `zerograd compare-edits`: which layers and neurons, how similar the directions are (cosine), how many weights, how large the changes.
 - [ ] **Step 4:** Write up phase 1: what we did, all results with intervals, how many practice runs and edits it took, and what it doesn't show.
 - [ ] **Commit** (owner): `compare our edit with MIT's`
 

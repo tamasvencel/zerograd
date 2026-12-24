@@ -320,7 +320,7 @@ Decisions:
 - Modify: `author/README.md`, `author/start.py` (`RULES`), `author/PRIOR.md`, `author/test_guard.py`, the example in `src/edit/parse.rs` (`claude-opus-5-6`)
 
 - [ ] **Step 1:** Add to `PRIOR.md` what the author may know from this plan: the outcome of the early-stop check and the original model's totals. No other results.
-- [ ] **Step 2:** Describe one full round in `author/README.md`: `pick`, `job make generate`, (owner) `job push` and `fetch`, `score`, `answers`, `label`, `job make record`, analysis, edit, `apply`, and again. State its price: about how many GPU hours one practice run takes, from the measured speed.
+- [x] **Step 2:** Describe one full round in `author/README.md`: `pick`, `job make generate`, (owner) `job push` and `fetch`, `score`, `answers`, `label`, `job make record`, analysis, edit, `apply`, and again. State its price: about how many GPU hours one practice run takes, from the measured speed.
 - [x] **Step 3:** Add the new commands to `test_guard.py`, and run it.
 - [x] **Step 4: Rehearse** that round in a scratch copy in author mode, with 8 questions on the laptop and a short token limit. Expected: everything is logged, the practice count is right, and nothing sealed can be shown.
 - [x] **Step 5: The owner repeats the lock test** in that copy: `python author/start.py --test target/rehearsal`. Then delete the copy.

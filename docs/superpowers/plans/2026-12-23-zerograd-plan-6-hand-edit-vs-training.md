@@ -182,7 +182,7 @@ Only BF16 weights can be listed. `A_log` and `linear_attn.norm.weight` are F32 i
 - [ ] **Step 3:** Run *Same weights* on MATH-500 (4 samples), GSM8K (2) and IFEval (2), and the other two on MATH-500, as in Plan 5.
 - [ ] **Step 4: Retry.** `zerograd score <run> --retry` goes through the original's four MATH-500 answers in order until two agree by `math-verify`. If none agree, the first answer that exists counts; if there is none, it is wrong. It prints totals only. Tests: `the_first_two_that_agree_win`, `no_answer_counts_as_wrong`. *Retry* may use four answers per question and the others one, so its price in tokens is reported next to it.
 - [ ] **Step 5: Side effects.** For *Original*, *Hand* and the three trained models: how far the next-word predictions move from the original's (KL divergence, 0 = not at all) on 200 passages of 512 tokens from [WikiText-103](https://huggingface.co/datasets/Salesforce/wikitext), test part, revision `b08601e`, drawn with seed 1.
-- [ ] **Step 6: The weights.** Size of the changes and their cosine to the hand-written ones, per layer, for all three seeds.
+- [ ] **Step 6: The weights,** with `zerograd compare-edits`. Size of the changes and their cosine to the hand-written ones, per layer, for all three seeds.
 - [ ] **Commit** (owner): `test the trained models next to our hand edit`
 
 ### Task 7: Write-up
