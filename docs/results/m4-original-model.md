@@ -42,3 +42,26 @@ Before changing any weights, we test the original Qwen3.5-0.8B the way MIT did. 
 - An answer had 4,992 tokens on average with early stopping.
 - The checker never failed.
 - It took one job, about 3 GPU hours with the start-up.
+
+## GSM8K (2026-12-24)
+
+**It doesn't match.** Run `20261223-205821-generate-base`, 2,638 of 2,638 answers.
+
+| | Ours | 95 % interval | MIT | Inside |
+|---|---|---|---|---|
+| **Right, `final`** | **10.9 %** | 9.6 to 12.3 % | 13.8 % | **no** |
+| Right, `whole` | 36.6 % | 34.4 to 38.8 % | 13.8 % | no |
+| Loops or hits the limit | 88.9 % | 87.5 to 90.2 % | not reported | |
+
+- 294 answers finished by themselves, 2,337 were stopped as loops, and 7 reached the limit without being noticed as a loop.
+- An answer had 7,076 tokens on average with early stopping.
+- It took two jobs, about 8 GPU hours with the start-up.
+
+**What we know about the difference** (from counts only)
+
+- **It isn't the checker.** Of the 294 finished answers, 287 are right. Our model finishes less often than MIT's number needs: 13.8 % right takes at least 13.8 % finished answers, unless unfinished ones were counted too. Ours finished 11.1 %.
+- **It isn't one bad job.** The share of right answers is similar in all four quarters of the run (9.9 to 12.0 %).
+- **Chance alone is unlikely.** MIT's number has an uncertainty of its own, probably about as large as ours. With both, the difference of 2.9 points is still larger than about 99 in 100 chance differences.
+- **Early stopping explains half of it at most.** In the early-stop check, none of 170 stopped GSM8K answers would have finished. So the true share is probably below 1.8 %, which is worth at most 1.5 points here.
+
+**Possible causes, not tested.** MIT doesn't say how it words the questions. We add the line that Qwen recommends for maths. And our presence penalty also counts the words of the question, while some other programs count only the answer. Both were written down in the plan before the first result.
