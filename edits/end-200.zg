@@ -1,0 +1,8 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# The upper end of the sweep that starts with end-150.zg: does the model then stop before it has
+# solved the problem?
+
+scale embed_tokens[248069, :] by 2.0
+why: the score of </think> is its row times the last state, so this doubles it wherever it is positive

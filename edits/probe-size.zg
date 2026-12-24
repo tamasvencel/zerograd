@@ -1,0 +1,38 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# A helper for one recording, NOT a model to use. Position 0 of the residual stream has almost no weight in
+# the output (final norm gain 0.22, the average is 4.3), but it counts towards the size that everything is
+# divided by. So it works like a temperature control. This measures its sign and its size before the last MLP.
+# x = position 0 after the norm in front of the last MLP. A neuron gives silu(gate) * up, so
+# neuron 3582 gives x*x if x is positive (else almost 0), neuron 3583 gives x*x if x is negative.
+
+fill layers.23.mlp.down_proj[:, 3581:3584] = 0.0
+why: three neurons for measuring, they must not write anything else
+
+fill layers.23.mlp.gate_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+fill layers.23.mlp.up_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+set layers.23.mlp.down_proj[0, 3581] = 1.0
+why: column 3581 is exactly position 0, as a vector for contrib; this neuron itself is always 0
+
+set layers.23.mlp.gate_proj[3582, 0] = 1.0
+why: opens when position 0 is positive
+
+set layers.23.mlp.up_proj[3582, 0] = 1.0
+why: reads position 0
+
+set layers.23.mlp.down_proj[1, 3582] = 1.0
+why: length 1, so contrib along column 3582 shows the activation itself
+
+set layers.23.mlp.gate_proj[3583, 0] = -1.0
+why: opens when position 0 is negative
+
+set layers.23.mlp.up_proj[3583, 0] = -1.0
+why: reads position 0, turned round
+
+set layers.23.mlp.down_proj[2, 3583] = 1.0
+why: length 1, so contrib along column 3583 shows the activation itself

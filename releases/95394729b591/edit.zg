@@ -1,0 +1,15 @@
+parent: sha256:30218f498402
+author: claude-opus-5-6, effort max
+
+# Built on end-channel.zg (59.4 % right, 28.1 % loops on e2; 38 of its 46 finished answers are right).
+# Its loops are all in the thinking: "What if ...", "Let's try ...", the same dead end again.
+# The vector is the state at line ends in the final answer minus the state at the same line ends inside
+# the thinking, with identical words (a1.jsonl). Its lens: "Maybe", "probably", "seems", "Wait", "I",
+# "let me" become less likely. Its size is 1.54; the channel is on at 2.1 (repeated line end) to 3.9
+# (natural ending), so strength 0.6 moves those by 1.3 to 2.3, new line ends only by 0.5.
+
+vector calm = measured "20261224-115948-record-base/ans_lf_minus_think_lf.residual.L22" sha256:c9e25379e143b2330481f6d73cde86d97300f6fcaf175a3ae67b8c3ac2a48058
+why: the voice of the final answer instead of the doubting voice of the thinking
+
+add calm to layers.22.linear_attn.out_proj columns [1692] strength 0.6
+why: the ending channel is on when a solution looks finished, so the model doubts less exactly there

@@ -1,0 +1,18 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# end-150.zg (54.7 % right, 35.9 % loops on e2) plus the shorter "Wait" rows of quieter-wait.zg.
+# 33 of its 41 finished answers were right, so the loops are what is left, and most of the ones I read
+# repeat lines that start with "Wait,".
+
+scale embed_tokens[248069, :] by 1.5
+why: lifts </think> where the model already leans to ending; x2.0 is too much, it then comes at once and again in the answer
+
+scale embed_tokens[13428, :] by 0.8
+why: " Wait" after an indentation starts many of the lines that repeat
+
+scale embed_tokens[13784, :] by 0.8
+why: "Wait" at the start of a line does the same without indentation
+
+scale embed_tokens[3655, :] by 0.88
+why: " wait" is how the doubt comes back after "But"; a milder cut, because it is also an ordinary verb

@@ -1,0 +1,17 @@
+parent: sha256:30218f498402
+author: claude-opus-5-6, effort max
+
+# Built on end-channel.zg (59.4 % right, 28.1 % loops on e2). The loops I read there are all in the thinking,
+# in messy passages that never reach a finished solution, so the ending channel is only half on.
+# Neuron 23/12 is on at exactly those line ends (base, recordings s1 and a1): +1.64 at repeated line ends,
+# +1.46 at new line ends in messy thinking, +0.10 at line ends in a clean solution, -0.43 at line ends in
+# the final answer, -0.2 to -1.4 in the middle of most lines.
+# Expected </think> levels (base / end-channel / this edit): repeated line end 2.0 / 3.1 / 3.9,
+# new line end 1.6 / 2.0 / 2.7, line end in the final answer 2.1 / 3.0 / 2.8.
+# 23/372 is left out on purpose: in loop-end.zg a repeated </think> switched it on again.
+
+vector endthink = measured "20261224-132215-record-17f93b12b35e/rep_lf_minus_rep_in.residual.L23" sha256:84b7ab31c1a5a5fa6cb3af108d39f5bb6c6fb111732a66b36d3d6392a0a3db4f
+why: the output row of </think> (embed_tokens row 248069), recorded through the helper store-end.zg
+
+add endthink to layers.23.mlp.down_proj columns [12] strength 0.5
+why: pushes </think> at line ends in messy or circling thinking, and holds it back in the final answer

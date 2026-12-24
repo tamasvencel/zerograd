@@ -1,0 +1,8 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# One change only, so that the result is easy to read: how much does </think> alone do?
+# quieter-wait.zg had x1.25 together with shorter "Wait" rows, so it couldn't tell.
+
+scale embed_tokens[248069, :] by 1.5
+why: the score of </think> is its row times the last state, so a longer row lifts it most where the model already leans to ending

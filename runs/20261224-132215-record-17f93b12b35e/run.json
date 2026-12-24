@@ -1,0 +1,26 @@
+{
+  "id": "20261224-132215-record-17f93b12b35e",
+  "kind": "record",
+  "release": "sha256:17f93b12b35e97d70e5b5f39883f0e6231de5b0f948b8ece30804ae7e335f69a",
+  "llama_cpp": "1c2adc75f619d05efc5d49ce08eaaa96272ebfa2",
+  "format": "f32",
+  "settings": {
+    "layers": [
+      23
+    ],
+    "points": [
+      "residual"
+    ],
+    "sample": 256,
+    "seed": 1,
+    "texts": 2
+  },
+  "inputs": {
+    "texts": "sha256:116c97c178c345b0dae1367485690ac60b00b53be7b8f40ee226c7d8cd5b7c92"
+  },
+  "outputs": {
+    "record.safetensors": "sha256:1904cf5990a647bb4adb765fcd768ffd1d6ad3031857711590246a5ad9ba687f"
+  },
+  "started": "2026-12-24T13:22:15Z",
+  "finished": "2026-12-24T13:22:50Z"
+}
