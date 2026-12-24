@@ -83,12 +83,12 @@ class Case(unittest.TestCase):
                     {"name": "remove", **direction, "groups": "places/remove.json"}, {"name": "add", **direction, "groups": "places/add.json"}]
         (cls.dir / "trainings.json").write_text(json.dumps(cls.list))
 
-    def run_training(self, name, out, deadline=None, limit=3, examples="examples.jsonl"):
+    def run_training(self, name, out, deadline=None, limit=3, examples="examples.jsonl", shared=None):
         out = self.dir / out
         args = ["--base", self.base, "--examples", self.dir / examples, "--list", self.dir / "trainings.json", "--name", name,
                 "--out", out, "--device", "cpu", "--deadline", deadline or time.time() + 3600]
         with contextlib.redirect_stdout(io.StringIO()):
-            code = train.main([str(a) for a in args + (["--limit-steps", limit] if limit else [])])
+            code = train.main([str(a) for a in args + (["--limit-steps", limit] if limit else []) + (["--shared", self.dir / shared] if shared else [])])
         return code, out / f"{name}.safetensors", out / f"{name}.json"
 
     def loaded(self, places="some", form="free", groups=None):
@@ -172,6 +172,30 @@ class Case(unittest.TestCase):
         read, _ = train.read_examples(file, "right-answers", train.AutoTokenizer.from_pretrained(self.base))
         self.assertEqual([e["answer"] for e in read.values()], [[1, 2, 256], [1, 2, 256], [1, 2, 257]])
         self.assertTrue(all(e["tokens"][-len(e["answer"]):] == e["answer"] for e in read.values()))
+
+    def test_the_original_is_asked_once_for_all_trainings(self):
+        look, asked = train.look_at_original, []
+
+        def counting(model, changes, tokenizer, example):
+            asked.append(example["id"])
+            return look(model, changes, tokenizer, example)
+
+        train.look_at_original = counting
+        try:
+            alone = self.run_training("loop", "alone")[1].read_bytes()
+            once = len(asked)
+            self.assertEqual(self.run_training("loop", "together", shared="shared")[1].read_bytes(), alone)
+            self.assertEqual(len(asked), 2 * once)
+            for name in ("tiny", "remove"):
+                self.assertEqual(self.run_training(name, "together", shared="shared")[0], 0)
+            # Same seed, so the same loops: at most the longest one is asked again, to try the memory.
+            self.assertLessEqual(len(asked), 2 * once + 2)
+            # What another set of examples left there isn't used.
+            other = self.dir / "shared/other.pt"
+            torch.save({"about": {"examples_file": "x", "train_py": "y"}, "originals": {k: {} for k in ("q0/0", "q1/0", "q2/0")}}, other)
+            self.assertEqual(self.run_training("loop", "again", shared="shared")[1].read_bytes(), alone)
+        finally:
+            train.look_at_original = look
 
     def test_a_stopped_training_goes_on_the_same(self):
         for name in ("loop", "right", "remove"):

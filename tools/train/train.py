@@ -2,12 +2,14 @@
 
 Usage:
     python train.py --base <model folder> --examples examples.jsonl --list trainings.json
-        --name <training> --out <folder> --device cuda:0|cpu --deadline <unix seconds> [--limit-steps N]
+        --name <training> --out <folder> --device cuda:0|cpu --deadline <unix seconds> [--limit-steps N] [--shared <folder>]
 
 Paths inside the list are relative to the list's folder. It writes
     <out>/<name>.safetensors   the patch, as crates/zerograd/src/patch.rs reads it
     <out>/<name>.json          the log
     <out>/<name>.state.pt      while unfinished; if it exists, training goes on from there
+In the shared folder, trainings that run in the same job leave each other what the
+original model said, which is the same for all of them.
 Exit code 0 = done, 3 = stopped at the deadline with its state saved.
 
 The model's own weights are frozen. Only the changes to the listed weights are
@@ -25,6 +27,10 @@ import random
 import sys
 import time
 from pathlib import Path
+
+# Otherwise transformers downloads fast code from the internet by itself, and a
+# later training could get another version. Must be set before the import.
+os.environ["USE_HUB_KERNELS"] = "NO"
 
 import safetensors
 import torch
@@ -47,6 +53,7 @@ END = ("<|im_end|>", "<|endoftext|>")  # the model stops at either
 KIND = {"loop-start": "loop", "right-answers": "right"}
 MEASURE_EVERY = 10  # steps between two looks at the held-out examples (loop-start)
 SAVE_EVERY = 600  # seconds
+SHARE_EVERY = 20  # loops between two looks at what other trainings have found out
 PIECE = 1024  # tokens whose scores are in memory at once
 
 
@@ -272,7 +279,7 @@ def look_at_original(model, changes, tokenizer, example):
     z[torch.tensor(example["tokens"], device=z.device).unique()] -= PRESENCE_PENALTY
     likely = [t for t in z.topk(min(LIKELIEST, len(z))).indices.tolist() if t != example["reject"]]
     whole = [t for t in likely if (text := tokenizer.decode([t])) and "\ufffd" not in text]
-    return {"state": state.cpu(), "alternatives": whole}
+    return {"state": state.cpu().clone(), "alternatives": whole}  # a copy: on the CPU, a piece would keep the whole text's states
 
 
 def loop_goal(model, changes, example, original):
@@ -413,6 +420,7 @@ class Training:
         self.state["sessions"] += 1
         self.before, self.started = self.state["seconds"], time.time()
         self.clock = Clock(args.deadline, self.save)
+        self.name, self.shared, self.seen = setting["name"], args.shared, {}
 
     def save(self):
         self.state["seconds"] = self.before + time.time() - self.started
@@ -438,15 +446,37 @@ class Training:
             self.clock.check()
             self.goal(key)[0].backward()
 
+    def share(self):
+        """Takes over what other trainings of this job asked the original, and leaves them ours.
+        Each writes only its own file, so they can't disturb each other."""
+        if not self.shared:
+            return
+        self.shared.mkdir(parents=True, exist_ok=True)
+        originals, about = self.state["originals"], {k: self.state["settings"][k] for k in ("examples_file", "train_py")}
+        own = self.shared / f"{self.name}.pt"
+        for path in sorted(self.shared.glob("*.pt")):
+            written = path.stat().st_mtime_ns
+            if path != own and self.seen.get(path) != written:
+                self.seen[path] = written
+                theirs = torch.load(path, map_location="cpu", weights_only=True)
+                if theirs["about"] == about:
+                    originals.update({k: v for k, v in theirs["originals"].items() if k in self.examples and k not in originals})
+        write(own, lambda p: torch.save({"about": about, "originals": originals}, p))
+
     def prepare(self):
         """Asks the original once about every loop, before anything is trained."""
         if self.way != "loop-start":
             return 0
         originals = self.state["originals"]
-        for key in dict.fromkeys(self.held + self.order):
+        keys = list(dict.fromkeys(self.held + self.order))
+        random.Random(self.name).shuffle(keys)  # two trainings side by side start with different loops
+        for n, key in enumerate(keys):
+            if n % SHARE_EVERY == 0:
+                self.share()
             if key not in originals:
                 self.clock.check()
                 originals[key] = look_at_original(self.model, self.changes, self.tokenizer, self.examples[key])
+        self.share()
         usable = lambda keys: [k for k in keys if originals[k]["alternatives"]]
         dropped = len(set(self.held + self.order)) - len(set(usable(self.held + self.order)))
         self.held, self.order = usable(self.held), usable(self.order)
@@ -556,7 +586,9 @@ def main(argv=None):
         ap.add_argument(name, required=True)
     ap.add_argument("--deadline", type=float, required=True)
     ap.add_argument("--limit-steps", type=int)
+    ap.add_argument("--shared", type=Path)
     args = ap.parse_args(argv)
+    transformers.utils.logging.disable_progress_bar()  # it fills Kaggle's log
 
     found = [t for t in json.loads(Path(args.list).read_text(encoding="utf-8")) if t["name"] == args.name]
     if len(found) != 1:

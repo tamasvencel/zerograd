@@ -1,5 +1,5 @@
 # Runs on 2 x T4. Can they train this model? (Plan 6, Task 1)
-# Step 3: seconds and memory per example at three lengths, on made-up text, with
+# Step 3: seconds and memory per example at four lengths, on made-up text, with
 # 64 random columns of the first layer's down_proj as places. GPU 0 uses the plain
 # PyTorch code, GPU 1 the faster package fla.
 # (Step 5, two short trainings, goes through `zerograd job make train`.)
@@ -43,7 +43,7 @@ def program(gpu, args, name, fla=False):
 
 
 def measure(gpu, name, fla=False):
-    r = program(gpu, [SRC / "kaggle/train-check/measure.py", TRAIN, BASE, TMP / "places.safetensors", WORK / name, "cuda:0", "2048,5500,12000"], name, fla)
+    r = program(gpu, [SRC / "kaggle/train-check/measure.py", TRAIN, BASE, TMP / "places.safetensors", WORK / name, "cuda:0", "2048,5500,8000,10000"], name, fla)
     if r.returncode != 0:
         raise RuntimeError(r.stdout[-1500:])
     return json.loads((WORK / name / "measured.json").read_text())

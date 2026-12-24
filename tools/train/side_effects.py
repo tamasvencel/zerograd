@@ -26,6 +26,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import random
 import re
 import sys
@@ -33,6 +34,9 @@ import time
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+
+# No fast code from the internet, as in train.py. Must be set before transformers is imported.
+os.environ["USE_HUB_KERNELS"] = "NO"
 
 ROOT = Path(__file__).resolve().parents[2]
 WIKITEXT = "https://huggingface.co/datasets/Salesforce/wikitext/resolve/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-103-raw-v1/test-00000-of-00001.parquet"
