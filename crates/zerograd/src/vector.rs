@@ -40,6 +40,7 @@ impl VectorRef {
     pub fn load(&self, ctx: &Context, model: &ModelBytes) -> anyhow::Result<Vec<f32>> {
         let (tensor, index, is_column) = match self {
             VectorRef::Measured(reference) => {
+                crate::author::check_own(&ctx.root, reference.split('/').next().unwrap_or(reference))?;
                 return Ok(crate::measured::open_measured(&ctx.runs_dir(), reference)?.0);
             }
             VectorRef::Column { tensor, index } => (tensor, *index, true),

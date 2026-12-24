@@ -291,6 +291,41 @@ fn time_limit_drops_running_answers() {
     let o = generate_all(&[url], 2, &problems(5), &Settings::default(), &path, deadline, &|| Box::new(NeverCut)).unwrap();
     assert_eq!((o.missing, o.errors.len()), (5, 0), "{:?}", o.errors);
     assert!(o.seconds < 5.0);
+    // The dropped answers cost time, so their tokens count for the speed.
+    assert!(o.new_tokens >= 20, "{}", o.new_tokens);
+}
+
+#[test]
+fn resuming_a_complete_run_needs_no_server() {
+    let t = tiny(); // it has no llama-server, so starting one would fail
+    let file = t.ctx.root.join("q.jsonl");
+    let content = "{\"id\":\"q\",\"question\":\"Why?\"}\n";
+    std::fs::write(&file, content).unwrap();
+    let mut o = Options {
+        problems_file: file,
+        settings: Settings { samples: 1, ..Settings::default() },
+        parallel: 2,
+        format: Format::F32,
+        gpus: vec![],
+        max_time: None,
+        resume: None,
+    };
+    let settings = plan(&t.ctx, "base", &o).unwrap().job.settings;
+    let answer = common::answer("q", vec![1, 2], Stop::Finished);
+    let run = common::answered(&t, &[answer], settings, 1, content);
+    o.resume = Some(run.clone());
+    let mut reserved = 0;
+    let mut resume = || generate(&t.ctx, "base", &o, &mut |_, _| Ok(reserved += 1));
+    let e = format!("{:#}", resume().err().unwrap());
+    assert!(e.contains("nothing is missing"), "{e}");
+
+    // Stopped between its last answer and the end: it can still be finished.
+    let (record, dir) = zerograd::run::load(&t.ctx, &run).unwrap();
+    assert!(record.finished.is_some());
+    zerograd::run::reopen(&dir, record).unwrap();
+    let (record, outcome) = resume().unwrap();
+    assert!(record.finished.is_some() && record.outputs.contains_key("answers.jsonl"));
+    assert_eq!((outcome.answers.len(), outcome.missing, reserved), (1, 0, 1));
 }
 
 #[test]
@@ -301,4 +336,28 @@ fn bad_problems_are_refused_with_their_line() {
         assert!(e.contains("line 2"), "{bad}: {e}");
     }
     assert!(parse_problems("").is_err());
+}
+
+#[test]
+fn a_cut_line_can_be_removed_while_the_file_is_open() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("answers.jsonl");
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
+    file.write_all(b"whole\nhal").unwrap();
+    zerograd::generate::cut_to(&path, 6).unwrap();
+    file.write_all(b"next\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "whole\nnext\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_server_ends_with_its_job() {
+    let mut child = std::process::Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+    let job = zerograd::server::Job::holding(&child).unwrap();
+    assert!(child.try_wait().unwrap().is_none());
+    drop(job); // Windows does the same when zerograd is killed
+    let begun = std::time::Instant::now();
+    child.wait().unwrap();
+    assert!(begun.elapsed().as_secs() < 10);
 }

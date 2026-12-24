@@ -6,7 +6,7 @@ mod ast;
 mod check;
 mod parse;
 
-pub use apply::{compute_patch, MAX_TARGETED_WEIGHTS};
+pub use apply::{compute_patch, patch_and_effects, Effect, MAX_TARGETED_WEIGHTS};
 pub use ast::*;
-pub use check::{check, select, CheckedEdit, Label, Selection};
+pub use check::{check, check_stored, select, CheckedEdit, Label, Selection};
 pub use parse::parse_edit;

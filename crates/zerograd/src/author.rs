@@ -51,19 +51,25 @@ pub fn turn_off(root: &Path) -> anyhow::Result<()> {
     std::fs::remove_file(marker(root)).context("author mode is not on")
 }
 
-/// Sets aside practice runs before a run starts, or refuses if too few are left.
-/// Outside author mode it does nothing.
-pub fn reserve(root: &Path, answers: usize, texts: usize, args: &[String]) -> anyhow::Result<()> {
+/// Sets aside practice runs for run `run` before it starts, or refuses if too few
+/// are left. `answers` and `texts` are for the whole run. Continuing a run that
+/// the author already paid for is free; after a refund it costs the whole run
+/// again. The owner's runs can't be continued. Outside author mode it does nothing.
+pub fn reserve(root: &Path, run: &str, answers: usize, texts: usize, args: &[String]) -> anyhow::Result<()> {
     if !is_on(root) {
         return Ok(());
     }
     let cost = (answers.div_ceil(ANSWERS_PER_RUN) + texts.div_ceil(TEXTS_PER_RUN)) as i64;
     Log::locked(root, |log| {
+        if continues(args) && !began(log, run) {
+            bail!("{run} is the owner's run: the author can only continue its own");
+        }
+        let cost = if paid(log, run) { 0 } else { cost };
         let used = log.practice_used();
         if used + cost > PRACTICE_LIMIT {
             bail!("practice limit: this needs {cost} practice runs, and {used} of {PRACTICE_LIMIT} are used");
         }
-        log.append(Kind::Reserve, args, BTreeMap::new(), "", 0, cost)?;
+        log.reserve(run, args, cost)?;
         Ok(())
     })
 }
@@ -84,17 +90,89 @@ pub fn refund(root: &Path, seq: u64, why: &str) -> anyhow::Result<i64> {
     })
 }
 
-/// Whether the author generated this run, according to the log: a `generate` or
-/// `job make` command printed its name. Continuing the owner's run with
-/// `--resume` doesn't count.
-pub fn made_run(root: &Path, run: &str) -> anyhow::Result<bool> {
-    Ok(Log::open(root)?.entries().iter().any(|e| {
-        let words: Vec<&str> = e.args.iter().map(String::as_str).collect();
-        e.kind == Kind::Command
-            && matches!(words[..], ["generate", ..] | ["job", "make", ..])
-            && !words.iter().any(|w| w.starts_with("--resume"))
-            && e.output.lines().any(|l| l.strip_prefix("run:").is_some_and(|name| name.trim() == run))
-    }))
+/// Whether a command goes on with a run that is already there.
+fn continues(args: &[String]) -> bool {
+    args.iter().any(|w| w.starts_with("--resume") || w.starts_with("--run"))
+}
+
+/// Whether the author made this run.
+fn began(log: &Log, run: &str) -> bool {
+    log.entries().iter().any(|e| e.kind == Kind::Reserve && e.run.as_deref() == Some(run) && !continues(&e.args))
+}
+
+/// Whether the author began this run and practice runs are spent on it that
+/// weren't given back.
+fn paid(log: &Log, run: &str) -> bool {
+    let refunded = |seq: u64| log.entries().iter().any(|e| e.kind == Kind::Refund && e.args[2] == seq.to_string());
+    began(log, run)
+        && log
+            .entries()
+            .iter()
+            .any(|e| e.kind == Kind::Reserve && e.run.as_deref() == Some(run) && e.practice > 0 && !refunded(e.seq))
+}
+
+/// In author mode, refuses a run whose results the author didn't pay for.
+pub fn check_own(root: &Path, run: &str) -> anyhow::Result<()> {
+    if is_on(root) && !paid(&Log::open(root)?, run) {
+        bail!("{run} is the owner's run: it didn't use up practice runs, so the author can't look into it; make your own");
+    }
+    Ok(())
+}
+
+/// What a file that the author hands to a command is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Input {
+    Edit,
+    Questions,
+    Texts,
+}
+
+/// In author mode, refuses a file that isn't one of the author's own. Commands
+/// quote parts of what they can't read, so any other file could be shown that way.
+pub fn check_input(root: &Path, path: &Path, input: Input) -> anyhow::Result<()> {
+    if !is_on(root) {
+        return Ok(());
+    }
+    let name = path.to_string_lossy().replace('\\', "/");
+    let ending = if input == Input::Edit { ".zg" } else { ".jsonl" };
+    let own = |file: &str| file.ends_with(ending) && crate::measured::valid_part(file);
+    // A link could lead to any other file. A hard link looks like a plain file,
+    // but the file then has more than one name.
+    if let Ok(real) = root.join(path).canonicalize() {
+        let plain = tidy(&root.canonicalize()?.join(path))?;
+        if tidy(&real)? != plain || (real.is_file() && names(&real)? > 1) {
+            bail!("{name} is a link; in author mode it has to be a file of its own");
+        }
+    }
+    match name.split('/').collect::<Vec<_>>()[..] {
+        ["edits", file] if own(file) => Ok(()),
+        ["runs", run, "texts.jsonl"] if input == Input::Texts => check_own(root, run),
+        _ => {
+            let or = if input == Input::Texts { ", or runs/<run>/texts.jsonl from `label`" } else { "" };
+            bail!("{name}: in author mode this has to be edits/<name>{ending}{or}")
+        }
+    }
+}
+
+/// How many names (hard links) a file has.
+#[cfg(windows)]
+fn names(path: &Path) -> std::io::Result<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    let file = std::fs::File::open(path)?;
+    // SAFETY: the file is open during the call, and all zeros is a valid value of this plain struct.
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        match GetFileInformationByHandle(file.as_raw_handle(), &mut info) {
+            0 => Err(std::io::Error::last_os_error()),
+            _ => Ok(info.nNumberOfLinks.into()),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn names(path: &Path) -> std::io::Result<u64> {
+    Ok(std::os::unix::fs::MetadataExt::nlink(&std::fs::metadata(path)?))
 }
 
 /// Resolves `.` and `..` by name, without needing the file to exist.

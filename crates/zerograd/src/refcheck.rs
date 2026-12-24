@@ -178,7 +178,7 @@ pub fn check(ctx: &Context, id: &str, folder: &Path) -> anyhow::Result<Vec<Promp
             max_dlogit: differences.fold(0.0, |a, b| if b.is_nan() || b > a { b } else { a }),
             layers,
         });
-        eprintln!("compared {} of {} prompts", p + 1, prompts.len());
+        crate::log::progress(format_args!("compared {} of {} prompts", p + 1, prompts.len()));
     }
     Ok(checks)
 }

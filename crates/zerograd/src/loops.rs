@@ -106,8 +106,8 @@ impl Watch for Detector {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Loop {
-    /// About where the repeating begins, to within 256 tokens. The first round
-    /// isn't repeated yet, so it counts as normal text.
+    /// Where the repeating begins. The first round isn't repeated yet, so it
+    /// counts as normal text.
     pub start: usize,
     /// How many tokens had been read when the loop was noticed.
     pub noticed: usize,
@@ -115,7 +115,6 @@ pub struct Loop {
 
 /// Looks for a loop in a whole answer.
 pub fn find(tokens: &[i32], rule: Rule) -> Option<Loop> {
-    const BLOCK: usize = 256;
     let mut detector = Detector::new(rule);
     let mut repeated = Vec::new();
     for &token in tokens {
@@ -127,13 +126,19 @@ pub fn find(tokens: &[i32], rule: Rule) -> Option<Loop> {
     if !detector.noticed {
         return None;
     }
-    // Go back block by block, as long as a block is mostly repeated. One changed
-    // token makes 16 count as new, so this asks for less than the rule does.
-    let mut start = repeated.len();
-    while start >= BLOCK && 4 * repeated[start - BLOCK..start].iter().filter(|&&r| r).count() >= 3 * BLOCK {
-        start -= BLOCK;
+    // Going back from the end, a repeated token counts +1 and a new one -3; the
+    // loop starts where the total is highest. So it is at least three quarters
+    // repeated from its start on, and a short new stretch inside doesn't end it.
+    // (A long passage copied once shortly before the loop can count as part of it.)
+    let (mut start, mut total, mut best) = (repeated.len(), 0i64, 0i64);
+    for (i, &r) in repeated.iter().enumerate().rev() {
+        total += if r { 1 } else { -3 };
+        if total > best {
+            (start, best) = (i, total);
+        }
     }
-    Some(Loop { start, noticed: repeated.len() })
+    // The first repeated token ends a sequence that was already all repeated.
+    Some(Loop { start: start.saturating_sub(rule.ngram - 1), noticed: repeated.len() })
 }
 
 /// The early-stop check says nothing with fewer loops than this.

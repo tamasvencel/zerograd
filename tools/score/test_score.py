@@ -1,5 +1,6 @@
 """Tests of score.py:  tools/.venv-score/Scripts/python tools/score/test_score.py"""
 
+import functools
 import json
 import os
 import subprocess
@@ -41,7 +42,32 @@ class FastWorker(score.Worker):
         super().__init__(fake_check, limit=5)
 
 
+@functools.cache  # once per process, like loading a checker
+def load() -> None:
+    time.sleep(6)
+
+
+def loads_slowly(key: dict, text: str, variant: str) -> bool:
+    load()
+    return True
+
+
+def never_right(key: dict, text: str, variant: str) -> bool:
+    return False
+
+
 class Score(unittest.TestCase):
+    def test_loading_the_checker_does_not_count_for_the_limit(self):
+        w = score.Worker(loads_slowly, limit=4)
+        self.addCleanup(w.stop)
+        self.assertEqual(w.run({"kind": "math"}, "ok", "final"), (True, None))
+
+    def test_a_checker_that_does_not_start_ends_the_scoring(self):
+        w = score.Worker(never_right)
+        self.addCleanup(w.stop)
+        with self.assertRaises(SystemExit):
+            w.run({"kind": "math"}, "ok", "final")
+
     def test_equal_answers_count(self):
         for gold, answer in [
             (r"\frac{1}{2}", "0.5"), ("1234", "1,234"), ("3", "x=3"), (r"\text{Evelyn}", r"\text{Evelyn}"),

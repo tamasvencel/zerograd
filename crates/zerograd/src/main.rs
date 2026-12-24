@@ -29,6 +29,11 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
+    if zerograd::author::is_on(root) {
+        // Whatever goes past `out` isn't logged.
+        zerograd::log::no_progress();
+        std::panic::set_hook(Box::new(|_| {}));
+    }
     let mut out = Vec::new();
     let code = zerograd::cli::run(root, &args, &mut out);
     // Results go to stdout, failures to stderr. A closed pipe is not our problem.

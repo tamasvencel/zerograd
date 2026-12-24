@@ -5,7 +5,6 @@
 //! together with the file's fingerprint, every time the GGUF is used, so a file
 //! left over from another model can never be run by mistake.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,13 +83,18 @@ pub fn ensure_with(
             if !built.exists() {
                 crate::release::build_release(ctx, r.id.as_str(), None)?;
             }
-            check_built(&built, &r.model_files)?;
+            ensure!(
+                crate::release::no_others(ctx, &built)?,
+                "{} holds files that don't belong to the model; delete it to build it again",
+                built.display()
+            );
+            check_built(&built, crate::release::files_of(ctx, r))?;
             built
         }
     };
 
     std::fs::create_dir_all(&dir)?;
-    let partial = dir.join(format!("{name}-{format}.gguf.partial"));
+    let partial = dir.join(format!("{name}-{format}.{}.gguf.partial", std::process::id()));
     let converted = convert(&model, &partial, format).and_then(|()| {
         let record = Sidecar {
             release: full_id.clone(),
@@ -122,7 +126,7 @@ fn check(path: &Path, sidecar: &Path, release: &Fingerprint, format: Format) -> 
 }
 
 /// A built model folder may be old or edited by hand, so compare it with the release.
-fn check_built(built: &Path, files: &BTreeMap<String, Fingerprint>) -> anyhow::Result<()> {
+fn check_built<'a>(built: &Path, files: impl Iterator<Item = (&'a String, &'a Fingerprint)>) -> anyhow::Result<()> {
     for (name, expected) in files {
         let path = built.join(name);
         let same = path.is_file() && Fingerprint::of_file(&path)? == *expected;
@@ -144,7 +148,7 @@ pub fn python(root: &Path) -> PathBuf {
 fn convert(root: &Path, model: &Path, out: &Path, format: Format) -> anyhow::Result<()> {
     let python = python(root);
     let script = root.join("third_party/llama.cpp/convert_hf_to_gguf.py");
-    eprintln!("converting {} to {format}...", model.display());
+    crate::log::progress(format_args!("converting {} to {format}...", model.display()));
     let result = Command::new(&python)
         .arg(&script)
         .arg(model)

@@ -83,12 +83,13 @@ fn split_items(text: &str, errors: &mut Vec<EditError>) -> Vec<Item> {
         let line = i + 1;
         let trimmed = raw.trim();
         if depth > 0 {
-            // Still inside a list: this line belongs to the previous item.
+            // Still inside a list: this line belongs to the previous item. A comment
+            // leaves an empty line behind, so that later lines keep their numbers.
+            let last = items.last_mut().expect("depth > 0 implies an item");
+            last.text.push('\n');
             if trimmed.starts_with('#') {
                 continue;
             }
-            let last = items.last_mut().expect("depth > 0 implies an item");
-            last.text.push('\n');
             last.text.push_str(raw);
             depth = open_brackets(raw, depth);
             continue;
@@ -120,7 +121,7 @@ fn rule_name(r: &Rule) -> String {
         Rule::tensor_name => "a tensor name".into(),
         Rule::target => "a tensor with an index, like T[0, 1]".into(),
         Rule::index_part => "an index (i, a:b or :)".into(),
-        Rule::release_ref => "a release id (sha256: plus at least 12 hex letters)".into(),
+        Rule::release_ref => "a release id (at least 12 hex letters, optionally after sha256:)".into(),
         Rule::fingerprint => "a fingerprint (sha256: plus 64 lowercase hex letters)".into(),
         Rule::quoted => "a quoted reference like \"r0001/name\"".into(),
         Rule::EOI => "the end of the statement".into(),
@@ -316,6 +317,7 @@ pub fn parse_edit(text: &str) -> Result<EditFile, Vec<EditError>> {
     let items = split_items(&text, &mut errors);
 
     let mut parent = None;
+    let mut parent_line = 0;
     let mut author = None;
     let mut vectors = Vec::new();
     let mut statements = Vec::new();
@@ -359,6 +361,9 @@ pub fn parse_edit(text: &str) -> Result<EditFile, Vec<EditError>> {
                 if body_started {
                     errors.push(EditError { line: it.line, message: "`parent:` and `author:` must come before any vector or statement".into() });
                 }
+                if kind == Kind::Parent {
+                    parent_line = it.line;
+                }
                 let slot_taken = match built {
                     Some(Built::Parent(p)) => parent.replace(p).is_some(),
                     Some(Built::Author(a)) => author.replace(a).is_some(),
@@ -377,10 +382,10 @@ pub fn parse_edit(text: &str) -> Result<EditFile, Vec<EditError>> {
     if let Some((line, _)) = pending {
         errors.push(missing_why(line));
     }
-    if parent.is_none() && !errors.iter().any(|e| e.message.contains("parent")) {
+    if parent.is_none() && !items.iter().any(|i| i.kind == Some(Kind::Parent)) {
         errors.push(EditError { line: 0, message: "missing `parent:` line (e.g. `parent: base`)".into() });
     }
-    if author.is_none() && !errors.iter().any(|e| e.message.contains("author")) {
+    if author.is_none() && !items.iter().any(|i| i.kind == Some(Kind::Author)) {
         errors.push(EditError { line: 0, message: "missing `author:` line (e.g. `author: claude-opus-5-6, effort max`)".into() });
     }
 
@@ -388,5 +393,5 @@ pub fn parse_edit(text: &str) -> Result<EditFile, Vec<EditError>> {
         errors.sort_by_key(|e| e.line);
         return Err(errors);
     }
-    Ok(EditFile { parent: parent.unwrap(), author: author.unwrap(), vectors, statements })
+    Ok(EditFile { parent: parent.unwrap(), parent_line, author: author.unwrap(), vectors, statements })
 }

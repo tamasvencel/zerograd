@@ -6,6 +6,7 @@ use crate::fingerprint::Fingerprint;
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditFile {
     pub parent: ParentRef,
+    pub parent_line: usize,
     pub author: Author,
     pub vectors: Vec<VectorDecl>,
     pub statements: Vec<Statement>,

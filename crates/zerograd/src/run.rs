@@ -86,9 +86,21 @@ pub fn create(
     Ok((record, dir))
 }
 
+/// Pays for a run that was just made. If that is refused, the run disappears again.
+pub fn pay(
+    made: (RunRecord, PathBuf),
+    pay: &mut dyn FnMut(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<(RunRecord, PathBuf)> {
+    if let Err(e) = pay(&made.0.id) {
+        std::fs::remove_dir_all(&made.1)?;
+        return Err(e);
+    }
+    Ok(made)
+}
+
 /// Fingerprints every file directly in the run folder and marks the run as
-/// finished. `texts.jsonl` and `scores.jsonl` are left out: `label` and `score`
-/// make them later, from the results.
+/// finished. `texts.jsonl`, `scores.jsonl` and `examples.jsonl` are left out:
+/// `label`, `score` and `examples` make them later, from the results.
 pub fn finish(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
     if record.finished.is_some() {
         bail!("run {} is already finished", record.id);
@@ -96,7 +108,7 @@ pub fn finish(dir: &Path, mut record: RunRecord) -> anyhow::Result<RunRecord> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if entry.file_type()?.is_file() && !["run.json", "texts.jsonl", "scores.jsonl"].contains(&name.as_str()) {
+        if entry.file_type()?.is_file() && !["run.json", "texts.jsonl", "scores.jsonl", "examples.jsonl"].contains(&name.as_str()) {
             record.outputs.insert(name, Fingerprint::of_file(&entry.path())?);
         }
     }
@@ -120,7 +132,8 @@ pub fn find_same(
     ensure!(r.release == *release, "{id} ran another model: {}", r.release.short());
     ensure!(r.format == format, "{id} used format {}", r.format);
     ensure!(r.llama_cpp == LLAMA_COMMIT, "{id} used another llama.cpp version");
-    ensure!(r.inputs == *inputs, "{id} used another input file");
+    let other: Vec<&str> = inputs.iter().filter(|(name, fp)| r.inputs.get(*name) != Some(fp)).map(|(name, _)| name.as_str()).collect();
+    ensure!(r.inputs == *inputs, "{id} used another input file: {}", other.join(", "));
     ensure!(r.settings == *settings, "{id} has other settings: {}", r.settings);
     for (name, expected) in &r.outputs {
         ensure!(Fingerprint::of_file(&dir.join(name))? == *expected, "{id}: {name} was changed");

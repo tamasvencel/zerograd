@@ -13,6 +13,7 @@ spikes/*/run.err
 __pycache__/
 runs/*/*.safetensors
 runs/*/*.jsonl
+runs/*/*.state.pt
 runs/*/job/
 logs/author-mode
 logs/exposure.lock

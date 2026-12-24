@@ -72,6 +72,7 @@ fn printed_vector_line_works_in_an_edit() {
         let line = out.lines().last().unwrap();
         let edit = parse_edit(&format!("parent: base\nauthor: test, effort none\n\n{line}\nwhy: test\n")).unwrap();
         let VectorSource::Measured { reference, fingerprint } = &edit.vectors[0].source else { panic!("{line}") };
+        assert!(edit.vectors[0].name.ends_with("_residual_L0"), "{line}");
         assert_eq!(*reference, format!("{run}/{a}_minus_{b}.residual.L0"));
         let sign = if a == "9b" { -2.0 } else { 2.0 };
         assert_eq!(load_measured(&t.ctx.runs_dir(), reference, fingerprint).unwrap(), vec![sign; 1024]);
@@ -215,7 +216,7 @@ fn neuron_run(t: &Tiny, model: &Fingerprint, layers: u32, mlp_out: f32) -> Strin
     let all = (0..layers).flat_map(|l| [Point::Residual, Point::MlpOut, Point::Neurons].map(|p| (p, l)));
     let mut rec = Recorder::new(all.collect(), 0, 1);
     for (label, on) in [("a", 1.0), ("b", 0.0)] {
-        rec.begin(vec![label.into()]);
+        rec.begin(vec![label.into()], None);
         let mut neurons = vec![0.0; 3584];
         neurons[..2].copy_from_slice(&[2.0 * on, 4.0 * on]);
         for l in 0..layers {
@@ -266,6 +267,9 @@ fn contrib_notices_when_the_sum_is_wrong() {
     let run = neuron_run(&t, &t.ctx.base.id, 1, 3.9); // the weights say 4
     let (code, out) = contrib(&t, &run, &["--layer", "0"]);
     assert!(code == 1 && out.contains("don't add up"), "{out}");
+    // A vector that doesn't fit gets no hint about `align`'s --rows.
+    let (code, out) = cli(&t, &["contrib", &run, &format!("{DOWN}/row/0"), "a", "b", "--layer", "0"]);
+    assert!(code == 1 && out.contains("3584") && out.contains("1024") && !out.contains("--rows"), "{out}");
     let (code, out) = contrib(&t, &run, &["--layer", "0", "--top", "257"]);
     assert!(code == 2 && out.contains("256"), "{out}");
 }
@@ -304,7 +308,7 @@ fn tables_stay_under_60_lines() {
         let all = (0..24).flat_map(|l| [Point::Residual, Point::MlpOut].map(|p| (p, l)));
         let mut rec = Recorder::new(all.collect(), 0, 1);
         for (label, on) in [("a", 1.0), ("b", 0.0)] {
-            rec.begin(vec![label.into()]);
+            rec.begin(vec![label.into()], None);
             for l in 0..24 {
                 rec.rows(Point::Residual, l, 0, &[on * 5.0 * (l + 1) as f32; 1024]).unwrap();
                 rec.rows(Point::MlpOut, l, 0, &[on * 4.0; 1024]).unwrap();
@@ -446,8 +450,11 @@ fn compare_is_paired() {
     assert!(c.difference.low <= -0.25 && c.difference.high >= -0.25);
     assert_eq!((c.a.finished, c.a.finished_length, c.b.finished, c.b.finished_length), (0, None, 1, Some(100.0)));
 
-    let same = compare(&t.ctx, &b, &b).unwrap().difference;
+    let again = answer_run(&t, &["limit", "finished", "cut", "limit"], 4, 300, "x");
+    let same = compare(&t.ctx, &b, &again).unwrap().difference;
     assert_eq!((same.value, same.low, same.high), (0.0, 0.0, 0.0));
+    let e = compare(&t.ctx, &b, &b).err().unwrap().to_string();
+    assert!(e.contains("two different"), "{e}");
 
     let (code, out) = cli(&t, &["compare", &a, &b]);
     assert!(code == 0 && out.contains("-25.0 %") && out.contains("100.0 %"), "{out}");
@@ -522,4 +529,38 @@ fn brief_is_short_and_shows_no_answers() {
     assert!(out.lines().count() <= 60, "{} lines", out.lines().count());
     assert!(!out.contains("canary") && out.matches("and 92 older").count() == 3, "{out}");
     assert!(out.contains(last.unwrap().as_str()), "the newest vector, with its full fingerprint:\n{out}");
+}
+
+#[test]
+fn author_sees_only_own_recordings() {
+    let t = tiny();
+    let run = recording(&t, PLAIN);
+    let diff = ["mean-diff", &run, "a", "b", "--at", "residual", "--layer", "0"];
+    let vector = format!("{run}/a_minus_b.residual.L0");
+    let line = cli(&t, &diff).1.lines().last().unwrap().to_string();
+    let file = t.ctx.root.join("p.md");
+    std::fs::write(&file, "nothing").unwrap();
+    zerograd::author::turn_on(&t.ctx.root, Some(&file)).unwrap();
+    let target = "layers.0.mlp.down_proj/col/0";
+    write_edit(&t, "own", &format!("parent: base\nauthor: test, effort none\n\n{line}\nwhy: test\n\nset {DOWN}[0, 0] = 1.0\nwhy: test\n"));
+    let commands = [diff.as_slice(), &["similar", &vector, target], &["lens", &vector], &["check", "edits/own.zg"]];
+    for command in commands {
+        let (code, out) = cli(&t, command);
+        assert!(code == 1 && out.contains("owner"), "{command:?}: {out}");
+    }
+    assert!(!cli(&t, &["brief"]).1.contains("a_minus_b"));
+    zerograd::author::reserve(&t.ctx.root, &run, 0, 4, &["record".into()]).unwrap();
+    assert_eq!(cli(&t, &diff).0, 0);
+    assert!(cli(&t, &["brief"]).1.contains("a_minus_b"));
+    let out = cli(&t, &["check", "edits/own.zg"]).1;
+    assert!(!out.contains("owner"), "{out}");
+}
+
+#[test]
+fn the_best_of_many_by_chance() {
+    use zerograd::analysis::weights::best_by_chance;
+    // The largest of 3,584 normal numbers, in either direction, is 3.8 on average.
+    let x = best_by_chance(3584, 1024) * 32.0;
+    assert!((3.6..4.0).contains(&x), "{x}");
+    assert!(best_by_chance(1, 4) <= 1.0);
 }

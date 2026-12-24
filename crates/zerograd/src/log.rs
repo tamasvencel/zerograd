@@ -43,8 +43,25 @@ pub struct Entry {
     pub exit: i32,
     /// Practice runs used by this entry (negative for a refund).
     pub practice: i64,
+    /// The run they were set aside for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// Fingerprint of the previous line; none for entry 1.
     pub prev: Option<Fingerprint>,
+}
+
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turns off progress lines. They aren't logged, so the author must not see them.
+pub fn no_progress() {
+    QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Says how far a long command is, on stderr.
+pub fn progress(line: std::fmt::Arguments) {
+    if !QUIET.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("{line}");
+    }
 }
 
 pub struct Log {
@@ -109,8 +126,30 @@ impl Log {
             output: output.to_string(),
             exit,
             practice,
+            run: None,
             prev: self.last_line.clone(),
         };
+        self.add(entry)
+    }
+
+    /// Sets practice runs aside for run `run`.
+    pub fn reserve(&mut self, run: &str, args: &[String], practice: i64) -> anyhow::Result<u64> {
+        let entry = Entry {
+            seq: self.entries.len() as u64 + 1,
+            time: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            kind: Kind::Reserve,
+            args: args.to_vec(),
+            inputs: BTreeMap::new(),
+            output: String::new(),
+            exit: 0,
+            practice,
+            run: Some(run.to_string()),
+            prev: self.last_line.clone(),
+        };
+        self.add(entry)
+    }
+
+    fn add(&mut self, entry: Entry) -> anyhow::Result<u64> {
         let line = serde_json::to_string(&entry)?;
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
         file.write_all(format!("{line}\n").as_bytes())?;

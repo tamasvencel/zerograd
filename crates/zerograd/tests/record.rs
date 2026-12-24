@@ -22,7 +22,7 @@ fn span_label_replaces_text_label() {
     assert_eq!(labels, ["finished", "loop", "loop", "finished", "finished"]);
 
     let mut rec = Recorder::new(vec![(Point::Residual, 15)], 0, 1);
-    rec.begin(labels);
+    rec.begin(labels, None);
     rec.rows(Point::Residual, 15, 0, &rows(0..5, |p| p as f32)).unwrap();
     assert_eq!(rec.counts()["finished"], 3);
     assert_eq!(rec.counts()["loop"], 2);
@@ -36,10 +36,10 @@ fn span_label_replaces_text_label() {
 fn rows_can_arrive_in_chunks() {
     let value = |p: usize| 0.1 * p as f32 - 0.17;
     let mut whole = Recorder::new(vec![(Point::Residual, 0)], 0, 1);
-    whole.begin(vec!["a".into(); 5]);
+    whole.begin(vec!["a".into(); 5], None);
     whole.rows(Point::Residual, 0, 0, &rows(0..5, value)).unwrap();
     let mut parts = Recorder::new(vec![(Point::Residual, 0)], 0, 1);
-    parts.begin(vec!["a".into(); 5]);
+    parts.begin(vec!["a".into(); 5], None);
     parts.rows(Point::Residual, 0, 0, &rows(0..2, value)).unwrap();
     parts.rows(Point::Residual, 0, 2, &rows(2..5, value)).unwrap();
     assert_eq!(whole.sums("a", Point::Residual, 0), parts.sums("a", Point::Residual, 0));
@@ -53,8 +53,8 @@ fn rows_can_arrive_in_chunks() {
 fn sample_is_repeatable_uniform_and_aligned() {
     let positions = |seed: u64| {
         let mut rec = Recorder::new(vec![(Point::Residual, 0)], 100, seed);
-        rec.begin(vec!["a".into(); 600]);
-        rec.begin(vec!["a".into(); 400]); // two texts, 1,000 positions
+        rec.begin(vec!["a".into(); 600], None);
+        rec.begin(vec!["a".into(); 400], None); // two texts, 1,000 positions
         rec.sample_positions("a").iter().map(|&(t, p)| (t * 600 + p) as usize).collect::<Vec<_>>()
     };
     assert_eq!(positions(7), positions(7));
@@ -73,7 +73,7 @@ fn sample_is_repeatable_uniform_and_aligned() {
 
     // Both layers keep the rows of exactly the sampled positions.
     let mut rec = Recorder::new(vec![(Point::Residual, 0), (Point::Residual, 1)], 100, 3);
-    rec.begin(vec!["a".into(); 1000]);
+    rec.begin(vec!["a".into(); 1000], None);
     for layer in [0, 1] {
         rec.rows(Point::Residual, layer, 0, &rows(0..1000, |p| p as f32)).unwrap();
     }
@@ -119,8 +119,9 @@ fn prompt_is_read_first() {
 fn layers_are_parsed() {
     assert_eq!(parse_layers("0-23").unwrap().len(), 24);
     assert_eq!(parse_layers("19,3-4,15,3").unwrap(), [3, 4, 15, 19]);
-    for bad in ["24", "5-2", "x", ""] {
-        assert!(parse_layers(bad).is_err(), "{bad}");
+    for bad in ["24", "5-2", "x", "", "3-5x"] {
+        let e = parse_layers(bad).unwrap_err().to_string();
+        assert!(e.contains(&format!("bad layers {bad:?}")) && e.contains("0 to 23"), "{e}");
     }
 }
 
@@ -128,7 +129,7 @@ fn layers_are_parsed() {
 fn saved_file_has_the_promised_names() {
     let dir = tempfile::tempdir().unwrap();
     let mut rec = Recorder::new(vec![(Point::Residual, 3), (Point::Neurons, 3)], 2, 1);
-    rec.begin(vec!["a".into(); 3]);
+    rec.begin(vec!["a".into(); 3], None);
     rec.rows(Point::Residual, 3, 0, &rows(0..3, |p| p as f32)).unwrap();
     rec.rows(Point::Neurons, 3, 0, &vec![1.0; 3 * 3584]).unwrap();
     let path = dir.path().join("record.safetensors");
@@ -138,8 +139,8 @@ fn saved_file_has_the_promised_names() {
     let mut names: Vec<_> = st.names().into_iter().map(String::from).collect();
     names.sort();
     let expected = [
-        "a/count", "a/half_count", "a/neurons/3/half_sum", "a/neurons/3/sum", "a/neurons/3/sum_sq",
-        "a/residual/3/half_sum", "a/residual/3/sum", "a/residual/3/sum_sq", "a/sample/3", "a/sample_pos", "a/texts",
+        "a/count", "a/half_count", "a/longest", "a/neurons/3/half_sum", "a/neurons/3/sum", "a/neurons/3/sum_sq",
+        "a/places", "a/residual/3/half_sum", "a/residual/3/sum", "a/residual/3/sum_sq", "a/sample/3", "a/sample_pos", "a/texts",
     ];
     assert_eq!(names, expected);
     assert_eq!(st.tensor("a/sample/3").unwrap().shape(), [2, 1024]);
@@ -157,6 +158,41 @@ fn halves_are_split_within_each_label() {
         assert_eq!((halves[0][0], halves[1][1023]), (first, second), "{label}");
         assert_eq!(r.texts(label), Some(2));
     }
+}
+
+#[test]
+fn a_text_is_never_in_both_halves() {
+    let t = tiny();
+    // The first text has no x. Counted per label, a and x would go out of step.
+    let rec = recorded(&[&[("a", 1.0)], &[("a", 2.0), ("x", 2.0)], &[("a", 3.0), ("x", 3.0)], &[("a", 4.0), ("x", 4.0)]]);
+    let run = saved_run(&t, "record", true, |p| rec.save(p).unwrap());
+    let r = Recording::open(&t.ctx, &run).unwrap();
+    let halves = |label| r.stats(label, Point::Residual, 0).unwrap().halves.unwrap().map(|h| h[0]);
+    assert_eq!(halves("a"), [2.0, 3.0]); // 1 and 3, 2 and 4
+    assert_eq!(halves("x"), [3.0, 3.0]); // 3, 2 and 4
+    assert_eq!(r.spread("x"), Some((1.0 / 3.0, 1.0)));
+
+}
+
+#[test]
+fn answers_to_one_question_share_a_half() {
+    use zerograd::record::split_halves;
+    // All first answers finish; four questions loop in their second answer, and
+    // those would all be in one half if only the first answers were looked at.
+    let names: Vec<String> = (0..8).map(|q| format!("q{q}")).collect();
+    let text = |label: &'static str, q: usize| (std::collections::BTreeSet::from([label]), Some(names[q].as_str()));
+    let mut texts: Vec<_> = (0..8).map(|q| text("finished", q)).collect();
+    texts.extend((0..8).map(|q| text(if q % 2 == 0 { "loop" } else { "finished" }, q)));
+    let halves = split_halves(&texts);
+    assert_eq!(halves[..8], halves[8..]);
+    for (label, each) in [("loop", 2), ("finished", 6)] {
+        let first = texts.iter().zip(&halves).filter(|(t, h)| t.0.contains(label) && **h).count();
+        assert_eq!(first, each, "{label}: {halves:?}");
+    }
+    // Without groups, both labels are split evenly too.
+    let alone: Vec<_> = (0..12).map(|i| (std::collections::BTreeSet::from([if i < 4 { "loop" } else { "finished" }]), None)).collect();
+    let halves = split_halves(&alone);
+    assert_eq!((halves[..4].iter().filter(|h| **h).count(), halves[4..].iter().filter(|h| **h).count()), (2, 4));
 }
 
 #[test]

@@ -90,6 +90,14 @@ pub fn align(m: &ModelBytes, e: &TensorEntry, v: &[f32], rows: bool) -> anyhow::
     Ok(found)
 }
 
+/// The largest cosine, in either direction, to expect among `n` random vectors
+/// of `d` numbers (the usual formula for the largest of 2n normal numbers).
+pub fn best_by_chance(n: usize, d: usize) -> f64 {
+    let x = (2.0 * (2.0 * n as f64).ln()).sqrt();
+    let largest = x - ((2.0 * n as f64).ln().ln() + (4.0 * std::f64::consts::PI).ln() - 2.0 * 0.5772) / (2.0 * x);
+    (largest.max(1.0) / (d as f64).sqrt()).min(1.0)
+}
+
 /// What each neuron adds along a direction under labels A and B, as (neuron, A,
 /// B), the largest differences first. `along[j]` is what neuron j adds per unit
 /// of activation.
@@ -131,6 +139,8 @@ pub fn contrib(
     let weights = inv.resolve(&name).with_context(|| format!("no tensor `{name}`"))?;
     let means = [r.stats(a, Point::Neurons, layer)?.mean, r.stats(b, Point::Neurons, layer)?.mean];
     ensure!(weights.shape.get(1) == Some(&means[0].len()), "`{name}` doesn't have one column per recorded neuron");
+    // Checked here too, because the hint in `project` is about `align`.
+    ensure!(v.len() == weights.shape[0], "the vector has {} numbers, but the neurons write {}", v.len(), weights.shape[0]);
     let along: Vec<f64> = project(model, weights, v, false)?.into_iter().map(|(d, _)| d).collect();
     let neurons = contributions(&means[0], &means[1], &along);
     let total = [&means[0], &means[1]].map(|mean| dot(mean, &along));

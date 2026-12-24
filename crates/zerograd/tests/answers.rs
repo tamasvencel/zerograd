@@ -60,6 +60,31 @@ fn pick_is_repeatable_and_only_practice() {
 }
 
 #[test]
+fn picked_questions_are_new() {
+    let t = tiny();
+    write_data(&t, &[("practice/pool.jsonl", &pool(), false), ("sealed/x.jsonl", "{\"id\":\"s\",\"question\":\"canary\"}\n", true)]);
+    let pick = |args: &[&str]| cli(&t, &[&["pick", "--seed", "1"], args].concat());
+    let ids = |file: &str| {
+        let text = std::fs::read_to_string(t.ctx.root.join(file)).unwrap();
+        parse_problems(&text).unwrap().into_iter().map(|p| p.id).collect::<BTreeSet<_>>()
+    };
+    assert_eq!(pick(&["--count", "60", "--out", "edits/a.jsonl"]).0, 0);
+    assert_eq!(pick(&["--count", "30", "--out", "edits/b.jsonl", "--without", "edits/a.jsonl"]).0, 0);
+    assert!(ids("edits/a.jsonl").is_disjoint(&ids("edits/b.jsonl")));
+    // Several files: only 10 of the 100 questions are left.
+    let both = ["--without", "edits/a.jsonl", "--without", "edits/b.jsonl"];
+    let (code, out) = pick(&[&["--count", "11", "--out", "edits/c.jsonl"], &both[..]].concat());
+    assert!(code == 1 && out.contains("there are 10 questions"), "{out}");
+    assert_eq!(pick(&[&["--count", "10", "--out", "edits/c.jsonl"], &both[..]].concat()).0, 0);
+    let (code, _) = pick(&["--count", "5", "--out", "edits/d.jsonl", "--without", "edits/missing.jsonl"]);
+    assert_eq!(code, 1);
+    std::fs::create_dir_all(t.ctx.root.join("logs")).unwrap();
+    std::fs::write(t.ctx.root.join("logs/author-mode"), "").unwrap();
+    let (code, out) = pick(&["--count", "5", "--out", "edits/d.jsonl", "--without", "data/sealed/x.jsonl"]);
+    assert!(code == 1 && out.contains("sealed") && !out.contains("canary"), "{out}");
+}
+
+#[test]
 fn answers_lists_without_text() {
     let t = tiny();
     let three = [
@@ -113,6 +138,7 @@ fn sealed_runs_show_nothing() {
     let sealed = "{\"id\":\"s\",\"question\":\"canary?\"}\n";
     write_data(&t, &[("sealed/test.jsonl", sealed, true)]);
     let run = answered(&t, &[answer("s", vec![1, 2], Stop::Finished)], Settings::default(), 1, sealed);
+    let other = answered(&t, &[answer("s", vec![1, 2], Stop::Finished)], Settings::default(), 1, sealed);
     let renamed = "edits/harmless.jsonl";
     std::fs::create_dir_all(t.ctx.root.join("edits")).unwrap();
     std::fs::write(t.ctx.root.join(renamed), sealed).unwrap();
@@ -126,14 +152,14 @@ fn sealed_runs_show_nothing() {
     for author in [false, true] {
         if author {
             author_mode(&t);
-            refused(&["compare", &run, &run]);
+            refused(&["compare", &run, &other]);
             refused(&["generate", "base", "--problems", renamed]);
             refused(&["job", "make", "generate", "base", "--problems", renamed]);
             let (code, out) = cli(&t, &["brief"]);
             let line = out.lines().find(|l| l.contains(&run)).unwrap();
             assert!(code == 0 && line.contains("sealed") && !line.contains('%'), "{line}");
         } else {
-            assert_eq!(cli(&t, &["compare", &run, &run]).0, 0);
+            assert_eq!(cli(&t, &["compare", &run, &other]).0, 0);
             assert!(cli(&t, &["brief"]).1.contains("0.0 %"));
         }
         refused(&["answers", &run]);
@@ -158,19 +184,15 @@ fn author_reads_only_answers_that_were_paid_for() {
     let run = answered(&t, &[answer("q", vec![1, 2], Stop::Finished)], Settings::default(), 1, "{\"id\":\"q\",\"question\":\"Why?\"}\n");
     assert_eq!(cli(&t, &["answers", &run]).0, 0);
     author_mode(&t);
-    let made = |args: &[&str]| {
-        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-        let out = format!("run:  {run}\nsend: ...\n");
-        Log::locked(&t.ctx.root, |log| log.append(Kind::Command, &args, Default::default(), &out, 0, 0)).unwrap();
-    };
-    // Showing or continuing the owner's run doesn't make it the author's.
-    made(&["run", "show", &run]);
-    made(&["job", "make", "generate", "base", "--resume", &run]);
+    // Showing or continuing the owner's run doesn't make it the author's, and
+    // neither does a command that printed its name.
+    Log::locked(&t.ctx.root, |log| log.append(Kind::Command, &["pick".into()], Default::default(), &format!("run:  {run}\n"), 0, 0)).unwrap();
+    assert!(author::reserve(&t.ctx.root, &run, 1, 0, &["generate".into(), "--resume".into(), run.clone()]).is_err());
     for command in ["answers", "label"] {
         let (code, out) = cli(&t, &[command, &run]);
         assert!(code == 1 && out.contains("practice"), "{out}");
     }
-    made(&["job", "make", "generate", "base"]);
+    author::reserve(&t.ctx.root, &run, 1, 0, &["generate".into()]).unwrap();
     assert_eq!(cli(&t, &["answers", &run]).0, 0);
     assert_eq!(cli(&t, &["label", &run]).0, 0);
 }

@@ -54,14 +54,6 @@ class Worker(score.Worker):
     def __init__(self, check=ask, limit=score.LIMIT):
         super().__init__(check, limit)
 
-    def start(self) -> None:
-        """Loads math-verify first: on a busy computer that alone can take longer than one answer may."""
-        super().start()
-        self.pipe.send((None, r"$\boxed{1}$", "whole"))
-        if not self.pipe.poll(300):
-            sys.exit("math-verify doesn't start here")
-        self.pipe.recv()
-
 
 def choose(texts: list[str], agree, exists) -> tuple[int | None, int, str]:
     """Which answer counts, how many were read, and why."""

@@ -114,7 +114,7 @@ fn recorded_mean_matches_the_official_code() {
     let engine = Engine::load(&ensure(&ctx, "base", Format::F32).unwrap()).unwrap();
     let texts: Vec<_> = official
         .iter()
-        .map(|p| Tokenized { ids: p.ids.clone(), labels: vec!["all".to_string(); p.ids.len()] })
+        .map(|p| Tokenized { ids: p.ids.clone(), labels: vec!["all".to_string(); p.ids.len()], group: None })
         .collect();
     let tokens: usize = texts.iter().map(|t| t.ids.len()).sum();
     let mut rec = Recorder::new([3, 15, 19].map(|l| (Point::Residual, l)).to_vec(), 0, 1);
@@ -153,7 +153,7 @@ fn neuron_contributions_add_up() {
     let texts = [("english", "The bread is on the table next to the window."), ("french", "Le pain est sur la table près de la fenêtre.")];
     let texts = texts.map(|(label, text)| {
         let ids = engine.tokenize(text).unwrap();
-        Tokenized { labels: vec![label.to_string(); ids.len()], ids }
+        Tokenized { labels: vec![label.to_string(); ids.len()], ids, group: None }
     });
     read_all(&engine, &texts, &mut rec).unwrap();
     let id = &ctx.base.id;

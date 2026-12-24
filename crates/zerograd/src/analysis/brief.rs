@@ -34,6 +34,11 @@ fn run_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
         let place = if dir.join("job").exists() { " (a Kaggle job)" } else { "" };
         return Ok(format!("{start}, {}, not finished{place}", r.kind));
     }
+    if r.kind == "train" {
+        let names = crate::train::names(&r)?;
+        let done = names.iter().filter(|n| crate::train::is_done(&dir, n)).count();
+        return Ok(format!("{start}, train, {done} of {} trainings done", names.len()));
+    }
     if r.kind != "generate" {
         return Ok(format!("{start}, {}, {} texts", r.kind, r.settings["texts"]));
     }
@@ -59,7 +64,7 @@ fn run_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
 
 fn release_line(ctx: &Context, id: &str) -> anyhow::Result<String> {
     let (r, _) = crate::release::load_release(ctx, id)?;
-    let author = r.author.map_or("no author".into(), |a| a.model);
+    let author = r.author.map_or("nobody (imported)".into(), |a| a.model);
     let label = format!("{:?}", r.label).to_lowercase();
     Ok(format!("{id}: from {}, {label}, {} weights, by {author}", model_name(ctx, &r.parent), r.changed_weights))
 }
@@ -71,7 +76,8 @@ fn vectors(ctx: &Context, runs: &[String]) -> Vec<(String, PathBuf)> {
         let files = names(&dir).into_iter();
         files.filter_map(|f| Some((format!("{run}/{}", f.strip_suffix(".safetensors")?), dir.join(&f)))).collect::<Vec<_>>()
     };
-    runs.iter().flat_map(of_run).collect()
+    // The author can't use the owner's vectors, so they aren't offered.
+    runs.iter().filter(|r| crate::author::check_own(&ctx.root, r).is_ok()).flat_map(of_run).collect()
 }
 
 /// A heading, up to `SHOWN` lines, and how many are left out.

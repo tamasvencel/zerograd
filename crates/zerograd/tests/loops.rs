@@ -29,7 +29,7 @@ fn looping(length: usize) -> Vec<i32> {
 fn an_exact_loop_is_flagged() {
     let Loop { start, noticed } = find(&looping(8000), RULES[0]).unwrap();
     assert!((1300 + 1800..=1300 + 2048 + 16).contains(&noticed), "{noticed}");
-    assert!(start.abs_diff(1300) <= 256, "{start}");
+    assert_eq!(start, 1300);
 }
 
 #[test]
@@ -39,9 +39,18 @@ fn a_loop_with_small_changes_is_flagged() {
         t[i] = 100_000 + i as i32;
     }
     let l = find(&t, RULES[0]).unwrap();
-    assert!(l.start.abs_diff(1300) <= 256, "{l:?}");
+    assert!(l.start.abs_diff(1300) <= 32, "{l:?}");
     // The stricter rules want fewer changes.
     assert_eq!(find(&t, RULES[2]), None);
+}
+
+#[test]
+fn a_new_stretch_inside_a_loop_does_not_move_its_start() {
+    let mut t = looping(2000);
+    t.extend(tokens(50_000..50_120)); // 120 new tokens in the middle of the loop
+    t.extend(repeat(1000..1300, 4000));
+    let l = find(&t, RULES[0]).unwrap();
+    assert_eq!(l.start, 1300, "{l:?}");
 }
 
 #[test]

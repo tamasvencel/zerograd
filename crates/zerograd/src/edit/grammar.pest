@@ -27,7 +27,7 @@ number      = @{ ("+" | "-")? ~ ASCII_DIGIT+ ~ ("." ~ ASCII_DIGIT*)? ~ (("e" | "
 number_list = { "[" ~ (number ~ ("," ~ number)* ~ ","?)? ~ "]" }
 uint_list   = { "[" ~ (uint ~ ("," ~ uint)* ~ ","?)? ~ "]" }
 
-release_ref = @{ "sha256:" ~ hex{12, 64} ~ !word_char }
+release_ref = @{ "sha256:"? ~ hex{12, 64} ~ !word_char }
 fingerprint = @{ "sha256:" ~ hex{64} ~ !word_char }
 quoted      = ${ "\"" ~ quoted_text ~ "\"" }
 quoted_text = @{ (!("\"" | "\\" | "\n") ~ ANY)* }

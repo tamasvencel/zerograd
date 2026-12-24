@@ -57,7 +57,7 @@ pub fn read_answers<A: DeserializeOwned>(ctx: &Context, run: &str) -> anyhow::Re
     const FILE: &str = "answers.jsonl";
     let (record, dir) = crate::run::load(ctx, run)?;
     ensure!(record.kind == "generate", "{run} is a {} run: it has no answers", record.kind);
-    ensure!(record.finished.is_some(), "{run} is not finished");
+    ensure!(record.finished.is_some(), "{run} is not finished: go on with --resume, or fetch its Kaggle job");
     let path = dir.join(FILE);
     let expected = record.outputs.get(FILE).with_context(|| format!("{run} has no {FILE}"))?;
     let actual = Fingerprint::of_file(&path).with_context(|| format!("{run}: reading {FILE}"))?;
@@ -125,8 +125,11 @@ pub struct Comparison {
     pub b: Side,
     /// B minus A.
     pub difference: Estimate,
-    /// Accuracy of A, of B, and B minus A, if both runs were scored by the same scorer.
+    /// Accuracy of A, of B, and B minus A, if both runs were scored by the same
+    /// scorer with the same right answers.
     pub accuracy: Option<[Estimate; 3]>,
+    /// How often a checker failed, for A and for B.
+    pub notes: [String; 2],
 }
 
 /// Refuses runs that differ in anything but the model.
@@ -157,6 +160,7 @@ fn same_task(a: &RunRecord, b: &RunRecord) -> anyhow::Result<()> {
 }
 
 pub fn compare(ctx: &Context, a: &str, b: &str) -> anyhow::Result<Comparison> {
+    ensure!(a != b, "both runs are {a}: give two different ones");
     let (a, b) = (read_answers::<AnswerInfo>(ctx, a)?, read_answers::<AnswerInfo>(ctx, b)?);
     same_task(&a.run, &b.run)?;
     for x in [&a, &b] {
@@ -178,8 +182,10 @@ pub fn compare(ctx: &Context, a: &str, b: &str) -> anyhow::Result<Comparison> {
     let minus = |b: &[f64], a: &[f64]| average(&b.iter().zip(a).map(|(b, a)| b - a).collect::<Vec<_>>());
     let difference = minus(&rates_b, &rates_a);
     let scores = |x: &Answers| crate::score::load(ctx, &x.run.id).ok().flatten();
+    let mut notes = [String::new(), String::new()];
     let accuracy = match (scores(&a), scores(&b)) {
-        (Some(x), Some(y)) if x.scorer == y.scorer => {
+        (Some(x), Some(y)) if x.scorer == y.scorer && x.key == y.key => {
+            notes = [x.notes.clone(), y.notes.clone()];
             let (x, y) = (x.rates(x.first())?, y.rates(y.first())?);
             Some([average(&x), average(&y), minus(&y, &x)])
         }
@@ -197,5 +203,5 @@ pub fn compare(ctx: &Context, a: &str, b: &str) -> anyhow::Result<Comparison> {
             all_the_same: finished == 0 || finished == answers,
         }
     };
-    Ok(Comparison { problems: rates_a.len(), answers, a: side(a, &rates_a), b: side(b, &rates_b), difference, accuracy })
+    Ok(Comparison { problems: rates_a.len(), answers, a: side(a, &rates_a), b: side(b, &rates_b), difference, accuracy, notes })
 }

@@ -11,6 +11,8 @@ The folder `run` is for runs made by `zerograd job make`, and needs the run's id
 `zerograd job push|status|fetch <run-id>` call these:
     kaggle/job.py push|wait|status|log run <run-id>
     kaggle/job.py fetch run <run-id> <folder>
+A run that trains weights uses the folder `train` by itself. It needs none of our
+Rust programs.
 
 Each job folder holds run.py and job.json:
     slug       name of the private Kaggle notebook
@@ -19,8 +21,8 @@ Each job folder holds run.py and job.json:
     inputs     slugs of jobs whose output files this one reads
     timeout    seconds after which Kaggle stops it
 
-Kaggle runs one single file, so push builds it: common.py + the source (or the
-run's job folder) as a packed archive + run.py. Files that are too large for that
+Kaggle runs one single file, so push builds it: common.py + the source (or
+jobfiles.py and the run's job folder) as a packed archive + run.py. Files that are too large for that
 (`big` in the run's spec.json) go into the private dataset zerograd-inputs. It only
 holds the files of the latest such job, so send the next one when that has ended.
 
@@ -177,7 +179,9 @@ def push(job: str, spec: dict, run_id: str | None = None) -> None:
         script += f'\nSOURCE = "{source_archive()}"\n'
     folder, datasets = ROOT / "runs" / str(run_id) / "job", []
     if run_id:
-        check_programs(run_id)
+        if job == "run":
+            check_programs(run_id)
+        script += "\n" + (HERE / "jobfiles.py").read_text(encoding="utf-8")
         script += f'\nJOB = "{job_archive(folder)}"\n'
     script += "\n" + (HERE / job / "run.py").read_text(encoding="utf-8")
     if len(script) > MAX_SCRIPT:
@@ -257,6 +261,9 @@ def main() -> None:
     if job == "run":
         run_id = more.pop(0) if more else sys.exit(__doc__)
         made = json.loads((ROOT / "runs" / run_id / "job" / "spec.json").read_text(encoding="utf-8"))
+        if made["command"][0] == "train":
+            job = "train"
+            spec = json.loads((HERE / job / "job.json").read_text(encoding="utf-8"))
         # Half an hour for downloads and conversion, half an hour to spare.
         spec |= {"slug": f"zerograd-{run_id}", "timeout": 60 * (made["max_minutes"] + 60)}
     if command == "push":

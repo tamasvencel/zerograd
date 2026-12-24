@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -237,6 +238,7 @@ fn answer(
     settings: &Settings,
     watch: &mut dyn Watch,
     deadline: Option<Instant>,
+    written: &AtomicUsize,
 ) -> anyhow::Result<Option<Answer>> {
     let started = Instant::now();
     let seed = seed(&task.id, task.sample);
@@ -275,6 +277,7 @@ fn answer(
         };
         new.append(&mut chunk.tokens);
         text += &chunk.content;
+        written.fetch_add(new.len(), Ordering::Relaxed);
         for id in new {
             tokens.push(id);
             if watch.token(id) && !chunk.stop {
@@ -302,7 +305,7 @@ fn load_answers(path: &Path) -> anyhow::Result<Vec<Answer>> {
     };
     let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     if whole < bytes.len() {
-        std::fs::OpenOptions::new().write(true).open(path)?.set_len(whole as u64)?;
+        cut_to(path, whole as u64)?;
     }
     std::str::from_utf8(&bytes[..whole])?
         .lines()
@@ -311,13 +314,19 @@ fn load_answers(path: &Path) -> anyhow::Result<Vec<Answer>> {
         .collect()
 }
 
+/// Shortens a file. It needs a handle of its own: Windows doesn't allow this
+/// through one that only appends.
+pub fn cut_to(path: &Path, length: u64) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).open(path)?.set_len(length)
+}
+
 /// What `generate_all` did.
 #[derive(Debug)]
 pub struct Outcome {
     /// All answers in the file, those of earlier sessions included.
     pub answers: Vec<Answer>,
     pub missing: usize,
-    /// Tokens generated now, and how long it took.
+    /// Tokens generated now, those of dropped answers included, and how long it took.
     pub new_tokens: usize,
     pub seconds: f64,
     /// Requests that failed. Their answers are among the missing.
@@ -349,10 +358,11 @@ pub fn generate_all(
         .map(|(p, sample)| Task { id: p.id.clone(), sample, prompt: render(&p.question) })
         .collect();
 
-    let (total, before) = (wanted.len() + answers.len(), answers.len());
+    let total = wanted.len() + answers.len();
     let file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
-    let (queue, results) = (Mutex::new(queue), Mutex::new((file, answers)));
+    let (queue, results) = (Mutex::new(queue), Mutex::new((file, answers, false)));
     let errors = Mutex::new(Vec::new());
+    let written = AtomicUsize::new(0);
     let started = Instant::now();
     // The first bytes only come after the question has been read, which can take
     // minutes on a CPU. After that llama-server sends a sign of life every 30 s.
@@ -365,13 +375,18 @@ pub fn generate_all(
             let Some(task) = queue.lock().unwrap().pop_front() else { break };
             let name = format!("{} sample {}", task.id, task.sample);
             let mut watch = new_watch();
-            let Some(a) = answer(&agent, url, &task, settings, watch.as_mut(), deadline).context(name)? else { break };
+            let Some(a) = answer(&agent, url, &task, settings, watch.as_mut(), deadline, &written).context(name)? else { break };
             let line = serde_json::to_string(&a)? + "\n";
             let mut results = results.lock().unwrap();
-            results.0.write_all(line.as_bytes())?;
-            results.0.flush()?;
+            ensure!(!results.2, "an earlier answer couldn't be saved");
+            // A full disk can cut a line short. The next answer would then be glued to it.
+            let before = results.0.metadata()?.len();
+            if let Err(e) = results.0.write_all(line.as_bytes()).and_then(|()| results.0.flush()) {
+                results.2 = cut_to(path, before).is_err();
+                return Err(e).context("saving an answer");
+            }
             results.1.push(a);
-            eprintln!("{} of {total} answers", results.1.len());
+            crate::log::progress(format_args!("{} of {total} answers", results.1.len()));
         }
         Ok(())
     };
@@ -386,10 +401,10 @@ pub fn generate_all(
             }
         }
     });
-    let (_, answers) = results.into_inner().unwrap();
+    let (_, answers, _) = results.into_inner().unwrap();
     Ok(Outcome {
         missing: total - answers.len(),
-        new_tokens: answers[before..].iter().map(|a| a.tokens.len()).sum(),
+        new_tokens: written.into_inner(),
         seconds: started.elapsed().as_secs_f64(),
         errors: errors.into_inner().unwrap(),
         answers,
@@ -479,37 +494,51 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
     Ok(Plan { problems, content, job, context })
 }
 
-/// The whole `generate` command. `reserve` gets the number of answers to
-/// generate, just before the first request.
+/// The whole `generate` command. `reserve` gets the run and the number of answers
+/// to generate, just before the first request.
 pub fn generate(
     ctx: &Context,
     id: &str,
     o: &Options,
-    reserve: &mut dyn FnMut(usize) -> anyhow::Result<()>,
+    reserve: &mut dyn FnMut(&str, usize) -> anyhow::Result<()>,
 ) -> anyhow::Result<(RunRecord, Outcome)> {
     let begun = Instant::now();
     let Plan { problems, content, job, context } = plan(ctx, id, o)?;
-    let program = crate::server::program(&ctx.root)?;
-    let gguf = crate::gguf::ensure(ctx, id, o.format)?;
-    let gpus = if o.gpus.is_empty() { vec![None] } else { o.gpus.iter().copied().map(Some).collect() };
-    let servers = gpus
-        .into_iter()
-        .map(|gpu| Server::start(&program, &gguf, o.parallel, context, gpu))
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let total = problems.len() * o.settings.samples as usize;
+    // A resume is checked before anything starts, so a refused one costs nothing.
+    let mut complete = false;
+    let earlier = match &o.resume {
+        Some(run) => {
+            let inputs = BTreeMap::from([("problems".to_string(), job.problems.clone())]);
+            let (record, dir) =
+                crate::run::find_same(ctx, run, "generate", &job.release, job.format, &job.recorded_settings(), &inputs)?;
+            let answers = std::fs::read(dir.join("answers.jsonl")).unwrap_or_default();
+            complete = answers.iter().filter(|&&b| b == b'\n').count() >= total;
+            ensure!(!complete || record.finished.is_none(), "nothing is missing from {run}: it has all {total} answers");
+            Some((record, dir))
+        }
+        None => None,
+    };
+
+    // A run that was stopped right after its last answer only needs its record finished.
+    let mut servers = Vec::new();
+    if !complete {
+        let program = crate::server::program(&ctx.root)?;
+        let gguf = crate::gguf::ensure(ctx, id, o.format)?;
+        let gpus = if o.gpus.is_empty() { vec![None] } else { o.gpus.iter().copied().map(Some).collect() };
+        for gpu in gpus {
+            servers.push(Server::start(&program, &gguf, o.parallel, context, gpu)?);
+        }
+    }
     let urls: Vec<String> = servers.iter().map(|s| s.url().to_string()).collect();
 
-    // A resume is checked before reserving, so a refused one costs nothing.
-    let total = problems.len() * o.settings.samples as usize;
-    let (record, dir) = match &o.resume {
-        Some(run) => {
-            let (record, dir) = open_run(ctx, &job, Some(run))?;
-            reserve(total.saturating_sub(load_answers(&dir.join("answers.jsonl"))?.len()))?;
-            (record, dir)
+    let (record, dir) = match earlier {
+        Some((record, dir)) => {
+            reserve(&record.id, total)?;
+            // Only now, so that a refused resume leaves a finished run as it is.
+            (crate::run::reopen(&dir, record)?, dir)
         }
-        None => {
-            reserve(total)?;
-            open_run(ctx, &job, None)?
-        }
+        None => crate::run::pay(open_run(ctx, &job, None)?, &mut |id| reserve(id, total))?,
     };
     // Kept with the answers, so they can be read together later.
     std::fs::write(dir.join("problems.jsonl"), content)?;

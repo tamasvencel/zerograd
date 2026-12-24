@@ -142,6 +142,16 @@ impl Touched {
 
 /// Reads, parses and checks an edit file against the project's model.
 pub fn check(path: &Path, ctx: &Context) -> Result<CheckedEdit, Vec<EditError>> {
+    check_for(path, ctx, true)
+}
+
+/// The same for the edit file kept with a release. Nothing new can be learned
+/// from it, so its vectors may come from runs that the author can't look into.
+pub fn check_stored(path: &Path, ctx: &Context) -> Result<CheckedEdit, Vec<EditError>> {
+    check_for(path, ctx, false)
+}
+
+fn check_for(path: &Path, ctx: &Context, only_own: bool) -> Result<CheckedEdit, Vec<EditError>> {
     let whole = |message: String| vec![EditError { line: 0, message }];
     let bytes = std::fs::read(path).map_err(|e| whole(format!("can't read {}: {e}", path.display())))?;
     let edit_fingerprint = Fingerprint::of_bytes(&bytes);
@@ -156,7 +166,7 @@ pub fn check(path: &Path, ctx: &Context) -> Result<CheckedEdit, Vec<EditError>> 
         ParentRef::Release(id) => match crate::release::load_release(ctx, id) {
             Ok((r, _)) => r.id,
             Err(e) => {
-                err(1, format!("parent: {e:#}"));
+                err(file.parent_line, format!("parent: {e:#}"));
                 ctx.base.id.clone()
             }
         },
@@ -180,7 +190,9 @@ pub fn check(path: &Path, ctx: &Context) -> Result<CheckedEdit, Vec<EditError>> 
         let values = match &v.source {
             VectorSource::Typed(values) => values.clone(),
             VectorSource::Measured { reference, fingerprint } => {
-                match load_measured(&ctx.runs_dir(), reference, fingerprint) {
+                let run = reference.split('/').next().unwrap_or(reference);
+                let own = if only_own { crate::author::check_own(&ctx.root, run) } else { Ok(()) };
+                match own.and_then(|()| load_measured(&ctx.runs_dir(), reference, fingerprint)) {
                     Ok(values) => values,
                     Err(e) => {
                         err(v.line, format!("{e:#}"));

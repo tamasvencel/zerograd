@@ -54,7 +54,7 @@ fn stopping_loops_reaches_kaggle() {
     let t = with_source();
     let Work::Generate(mut o) = work(&t, None) else { unreachable!() };
     o.settings.stop_loops = Some(zerograd::loops::RULES[zerograd::loops::CHOSEN]);
-    let spec = make(&t.ctx, "base", Work::Generate(o), 30, &mut |_, _| Ok(())).unwrap();
+    let spec = make(&t.ctx, "base", Work::Generate(o), 30, &mut |_, _, _| Ok(())).unwrap();
     assert_eq!(spec.command[spec.command.len() - 3..], ["--stop-loops", "--resume", &spec.run_id]);
 }
 
@@ -69,7 +69,7 @@ fn penalty_sees_the_whole_answer_and_no_more() {
 }
 
 fn make_job(t: &Tiny, id: &str, resume: Option<&str>) -> anyhow::Result<JobSpec> {
-    make(&t.ctx, id, work(t, resume), 30, &mut |_, _| Ok(()))
+    make(&t.ctx, id, work(t, resume), 30, &mut |_, _, _| Ok(()))
 }
 
 /// What Kaggle sends back: the run folder from the job, with answers, finished.
@@ -147,12 +147,14 @@ fn author_can_make_but_not_push() {
     let root = &t.ctx.root;
     std::fs::write(root.join("knows.txt"), "nothing").unwrap();
     author::turn_on(root, Some(&root.join("knows.txt"))).unwrap();
+    std::fs::create_dir_all(root.join("edits")).unwrap();
+    std::fs::copy(root.join("problems.jsonl"), root.join("edits/questions.jsonl")).unwrap();
     let run = |line: &str| {
         let args: Vec<String> = line.split(' ').map(String::from).collect();
         let mut out = Vec::new();
         (cli::run(root, &args, &mut out), String::from_utf8(out).unwrap())
     };
-    let (code, text) = run("job make --max-minutes 30 generate base --problems problems.jsonl --format f16");
+    let (code, text) = run("job make --max-minutes 30 generate base --problems edits/questions.jsonl --format f16");
     assert_eq!(code, 0, "{text}");
     assert_eq!(Log::open(root).unwrap().practice_used(), 1);
     let id = text.lines().next().unwrap().split_whitespace().last().unwrap().to_string();
@@ -162,8 +164,8 @@ fn author_can_make_but_not_push() {
         assert!(text.contains("belongs to the owner"), "{text}");
     }
     // Reading texts is charged as well.
-    std::fs::write(root.join("texts.jsonl"), "{\"id\":\"a\",\"text\":\"hi\",\"label\":\"x\"}\n").unwrap();
-    let (code, text) = run("job make record base --texts texts.jsonl --layers 3,15 --points residual");
+    std::fs::write(root.join("edits/texts.jsonl"), "{\"id\":\"a\",\"text\":\"hi\",\"label\":\"x\"}\n").unwrap();
+    let (code, text) = run("job make record base --texts edits/texts.jsonl --layers 3,15 --points residual");
     assert_eq!(code, 0, "{text}");
     assert_eq!(Log::open(root).unwrap().practice_used(), 2);
 }
@@ -204,8 +206,8 @@ fn a_resumed_job_only_adds_answers() {
     accept(&t.ctx, &spec.run_id, pretend_kaggle(&t, &spec, "one\n").path()).unwrap();
 
     let mut reserved = 0;
-    let again = make(&t.ctx, "base", work(&t, id), 30, &mut |n, _| Ok(reserved = n)).unwrap();
-    assert_eq!((again.run_id.as_str(), reserved), (spec.run_id.as_str(), 1)); // 1 of 2 was missing
+    let again = make(&t.ctx, "base", work(&t, id), 30, &mut |_, n, _| Ok(reserved = n)).unwrap();
+    assert_eq!((again.run_id.as_str(), reserved), (spec.run_id.as_str(), 2)); // the whole run; `author::reserve` knows what is paid
     let dir = t.ctx.runs_dir().join(&spec.run_id);
     assert_eq!(std::fs::read_to_string(dir.join("job/answers.jsonl")).unwrap(), "one\n");
     let e = accept(&t.ctx, &spec.run_id, pretend_kaggle(&t, &again, "ONE\ntwo\n").path()).unwrap_err();
@@ -217,13 +219,13 @@ fn a_resumed_job_only_adds_answers() {
 #[test]
 fn bad_jobs_are_refused() {
     let t = with_source();
-    let e = make(&t.ctx, "base", work(&t, None), 481, &mut |_, _| Ok(())).unwrap_err().to_string();
+    let e = make(&t.ctx, "base", work(&t, None), 481, &mut |_, _, _| Ok(())).unwrap_err().to_string();
     assert!(!t.ctx.runs_dir().exists(), "{e}");
 }
 
-/// Runs Python code that can import kaggle/job.py as `job` and kaggle/run/run.py as `run`.
+/// Runs Python code that can import kaggle/job.py as `job` and kaggle/jobfiles.py as `jobfiles`.
 fn with_kaggle(code: &str) -> (Option<i32>, String) {
-    let r = python(&["-c", &format!("import sys; sys.path[:0] = ['kaggle', 'kaggle/run']; import job, run\n{code}")]);
+    let r = python(&["-c", &format!("import sys; sys.path[:0] = ['kaggle']; import job, jobfiles\n{code}")]);
     (r.status.code(), String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr))
 }
 
@@ -252,7 +254,7 @@ small = tarfile.open(fileobj=io.BytesIO(base64.b64decode(job.job_archive(folder)
 print(sorted(small.getnames()))
 small.extractall(there, filter='data')
 (there / 'inputs.bin').write_bytes(job.big_archive(folder))
-run.take_big(spec, there / 'inputs.bin', there)",
+jobfiles.take_big(spec, there / 'inputs.bin', there)",
         job, there.path()
     ));
     assert_eq!(code, Some(0), "{out}");
@@ -275,7 +277,7 @@ folder, there = Path({job:?}), Path({:?})
 spec = json.loads((folder / 'spec.json').read_text())
 (there / 'inputs.bin').write_bytes(job.big_archive(folder))
 {change}
-run.take_big(spec, there / 'inputs.bin', there)",
+jobfiles.take_big(spec, there / 'inputs.bin', there)",
             there.path()
         ));
         assert!(code == Some(1) && out.contains(why) && !out.contains("Traceback"), "{out}");
@@ -321,4 +323,75 @@ finally:
         let (code, out) = send(private);
         assert!(code == Some(1) && out.contains("private") && !out.contains("'version'"), "{out}");
     }
+}
+
+#[test]
+fn both_sides_agree_on_which_job_it_is() {
+    let t = with_source();
+    let spec = make_job(&t, "base", None).unwrap();
+    let job = t.ctx.runs_dir().join(&spec.run_id).join("job");
+    let python = |job: &std::path::Path| {
+        let r = python(&["-c", &format!("import sys, pathlib; sys.path[:0] = ['kaggle']; import jobfiles; print(jobfiles.job_id(pathlib.Path({:?})))", job.to_str().unwrap())]);
+        String::from_utf8_lossy(&r.stdout).trim().to_string()
+    };
+    let before = zerograd::job::job_id(&job).unwrap();
+    assert_eq!(before.as_str(), python(&job));
+    std::fs::write(job.join("answers.jsonl"), "answer 1\n").unwrap();
+    let after = zerograd::job::job_id(&job).unwrap();
+    assert_eq!(after.as_str(), python(&job));
+    assert_ne!(before, after);
+}
+
+#[test]
+fn answers_of_a_stopped_job_are_kept() {
+    let t = with_source();
+    let spec = make_job(&t, "base", None).unwrap();
+    let dir = t.ctx.runs_dir().join(&spec.run_id);
+    let back = tempfile::tempdir().unwrap();
+    std::fs::copy(dir.join("job/run.json"), back.path().join("run.json")).unwrap();
+    let salvage = |answers: &str| {
+        std::fs::write(back.path().join("answers.jsonl"), answers).unwrap();
+        zerograd::job::salvage(&t.ctx, &spec.run_id, back.path())
+    };
+    assert_eq!(salvage("answer 1\nanswer 2\nhal").unwrap(), (2, 2));
+    assert_eq!(std::fs::read_to_string(dir.join("answers.jsonl")).unwrap(), "answer 1\nanswer 2\n");
+    assert!(run::load(&t.ctx, &spec.run_id).unwrap().0.finished.is_none());
+    assert!(!dir.join("job").exists());
+    // A second try after a crash halfway, and a job without any new answer, end well too.
+    std::fs::create_dir(dir.join("job")).unwrap();
+    assert_eq!(salvage("answer 1\nanswer 2\nhal").unwrap(), (0, 2));
+    assert!(!dir.join("job").exists());
+    assert!(salvage("other\nanswer 2\nanswer 3\n").unwrap_err().to_string().contains("other contents"));
+}
+
+#[test]
+fn a_job_that_kaggle_did_not_take_is_an_error() {
+    let code = r#"
+import json, tempfile, pathlib
+job.OUT = pathlib.Path(tempfile.mkdtemp()); job.user = lambda: "me"
+def push(answer):
+    job.kaggle = lambda *args: answer
+    try:
+        job.push("gpu-check", {"slug": "x", "gpu": False, "timeout": 60})
+    except SystemExit:
+        return "refused"
+    return "sent"
+print(push("Kernel version 2 successfully pushed.  Please check progress at https://x"),
+      push("Kernel push error: Maximum batch GPU session count of 2 reached."),
+      push("The following are not valid dataset sources: a/b\nKernel version 3 successfully pushed."))
+"#;
+    let r = python(&["-c", &format!("import sys; sys.path[:0] = ['kaggle']; import job\n{code}")]);
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert!(out.trim().ends_with("sent refused refused"), "{out}{}", String::from_utf8_lossy(&r.stderr));
+}
+
+#[test]
+fn two_jobs_for_one_run_differ_without_new_answers() {
+    let t = with_source();
+    let first = make_job(&t, "base", None).unwrap();
+    let job = t.ctx.runs_dir().join(&first.run_id).join("job");
+    let before = zerograd::job::job_id(&job).unwrap();
+    std::fs::remove_file(job.join("spec.json")).unwrap(); // as if `job make` had crashed before writing it
+    make_job(&t, "base", Some(&first.run_id)).unwrap();
+    assert_ne!(zerograd::job::job_id(&job).unwrap(), before);
 }

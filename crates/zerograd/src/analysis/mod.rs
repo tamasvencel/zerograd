@@ -4,6 +4,7 @@
 
 pub mod brief;
 pub mod compare;
+pub mod edits;
 pub mod lens;
 pub mod mean_diff;
 pub mod weights;

@@ -16,7 +16,8 @@ pub struct MeanDiff {
     /// `size` next to how much the values vary anyway within A and within B.
     pub vs_spread: f64,
     /// The same difference measured on each half of the texts: the cosine
-    /// between the two. None if a label has only one text.
+    /// between the two. None if all texts of a
+    /// label are in one half: only one text, or only answers to one question.
     pub halves: Option<f64>,
 }
 
@@ -42,7 +43,7 @@ pub fn file_name(a: &str, b: &str, point: Point, layer: u32) -> String {
 
 /// A name for the vector that the edit format accepts: letters, digits and _,
 /// not starting with a digit.
-pub fn edit_name(a: &str, b: &str) -> String {
-    let name = format!("{a}_minus_{b}").replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+pub fn edit_name(a: &str, b: &str, point: Point, layer: u32) -> String {
+    let name = format!("{a}_minus_{b}_{}_L{layer}", point.name()).replace(|c: char| !c.is_ascii_alphanumeric(), "_");
     if name.starts_with(|c: char| c.is_ascii_digit()) { format!("_{name}") } else { name }
 }

@@ -29,7 +29,22 @@ struct Work {
     line: usize,
 }
 
+/// What one statement did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effect {
+    pub line: usize,
+    /// Weights it wrote to.
+    pub targeted: u64,
+    /// Those whose stored BF16 value it changed, compared with just before it.
+    pub changed: u64,
+}
+
 pub fn compute_patch(edit: &CheckedEdit, parent: &ModelBytes, inv: &Inventory) -> Result<Patch, Vec<EditError>> {
+    Ok(patch_and_effects(edit, parent, inv)?.0)
+}
+
+/// The patch, and what each statement did, in order.
+pub fn patch_and_effects(edit: &CheckedEdit, parent: &ModelBytes, inv: &Inventory) -> Result<(Patch, Vec<Effect>), Vec<EditError>> {
     if edit.targeted_weights > MAX_TARGETED_WEIGHTS {
         return Err(vec![EditError {
             line: 0,
@@ -40,6 +55,7 @@ pub fn compute_patch(edit: &CheckedEdit, parent: &ModelBytes, inv: &Inventory) -
         }]);
     }
     let mut errors = Vec::new();
+    let mut effects = Vec::new();
     // Full tensor name -> (flat index -> working value).
     let mut work: BTreeMap<String, BTreeMap<u64, Work>> = BTreeMap::new();
 
@@ -54,7 +70,10 @@ pub fn compute_patch(edit: &CheckedEdit, parent: &ModelBytes, inv: &Inventory) -
     for st in &edit.file.statements {
         let line = st.line;
         let mut bad = false; // a non-finite value appeared in this statement
+        let mut effect = Effect { line, targeted: 0, changed: 0 };
         let mut write = |s: &mut Work, w: f32| {
+            effect.targeted += 1;
+            effect.changed += u64::from(bf16::from_f32(w).to_bits() != bf16::from_f32(s.w).to_bits());
             s.w = w;
             s.line = line;
             bad |= !w.is_finite();
@@ -105,6 +124,7 @@ pub fn compute_patch(edit: &CheckedEdit, parent: &ModelBytes, inv: &Inventory) -
                 }
             }
         }
+        effects.push(effect);
         if bad {
             errors.push(EditError { line, message: "this statement produces a value that is not finite (too large for f32)".into() });
         }
@@ -140,5 +160,5 @@ pub fn compute_patch(edit: &CheckedEdit, parent: &ModelBytes, inv: &Inventory) -
         errors.dedup();
         return Err(errors);
     }
-    Ok(patch)
+    Ok((patch, effects))
 }

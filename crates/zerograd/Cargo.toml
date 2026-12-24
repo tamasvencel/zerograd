@@ -16,6 +16,9 @@ cuda = ["llama-cpp-4?/cuda", "llama-cpp-sys-4?/cuda"]
 name = "engine_real"
 required-features = ["engine"]
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects"] }
+
 [dependencies]
 llama-cpp-4 = { version = "=0.12.0", default-features = false, features = ["openmp"], optional = true }
 llama-cpp-sys-4 = { version = "=0.12.0", default-features = false, features = ["openmp"], optional = true }

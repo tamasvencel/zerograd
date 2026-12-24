@@ -126,3 +126,148 @@ fn release_folder_has_record_patch_and_edit() {
     let leftovers = std::fs::read_dir(t.ctx.releases_dir()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with('.')).count();
     assert_eq!(leftovers, 0);
 }
+
+fn cli_text(t: &common::Tiny, args: &[&str]) -> String {
+    let (code, out) = common::cli(t, args);
+    assert_eq!(code, 0, "{out}");
+    out
+}
+
+#[test]
+fn check_says_what_each_statement_does() {
+    let t = common::tiny();
+    let w = "layers.0.mlp.down_proj";
+    // The second one is far too small for BF16, and the third undoes the first.
+    let text = format!("parent: base\nauthor: test, effort none\n\nscale {w}[:, 0] by 2.0\nwhy: a\n\nscale {w}[:, 1] by 1.00001\nwhy: b\n\nscale {w}[:, 0] by 0.5\nwhy: c\n");
+    common::write_edit(&t, "e", &text);
+    let out = cli_text(&t, &["check", "edits/e.zg"]);
+    for line in ["line 4: changes 4 of 4", "line 7: changes 0 of 4", "line 10: changes 4 of 4", "changes nothing"] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+}
+
+#[test]
+fn apply_says_when_the_weights_were_already_there() {
+    let t = common::tiny();
+    common::write_edit(&t, "a", SET2);
+    common::write_edit(&t, "b", &SET2.replace("why: a", "why: other words"));
+    assert!(!cli_text(&t, &["apply", "edits/a.zg"]).contains("note"));
+    assert!(!cli_text(&t, &["apply", "edits/a.zg"]).contains("note"));
+    assert!(cli_text(&t, &["apply", "edits/b.zg"]).contains("earlier edit"));
+}
+
+#[test]
+fn a_chain_shows_its_net_change() {
+    let t = common::tiny();
+    let a = apply_edit(&t.ctx, &common::write_edit(&t, "a", SET2)).unwrap();
+    let base = zerograd::model::ModelBytes::open_base(&t.ctx).unwrap();
+    let e = t.ctx.inventory.resolve("layers.0.mlp.down_proj").unwrap();
+    let first = base.get_f32(e, 0); // the base's value, put back
+    let text = format!("parent: {}\nauthor: test, effort none\n\nset layers.0.mlp.down_proj[0, 0] = {first}\nwhy: back\n\nset layers.0.mlp.down_proj[0, 2] = 0.125\nwhy: c\n", a.id);
+    common::write_edit(&t, "b", &text);
+    let out = cli_text(&t, &["apply", "edits/b.zg"]);
+    assert!(out.contains("changed weights: 2") && out.contains("against the base: 2 changed weights, in 2 steps: Typed, Typed"), "{out}");
+}
+
+#[test]
+fn verify_notices_changes_outside_the_patch() {
+    let t = common::tiny();
+    let r = apply_edit(&t.ctx, &common::write_edit(&t, "a", SET2)).unwrap();
+    let dir = t.ctx.releases_dir().join(r.id.short());
+    let fails = |says: &str| {
+        let e = format!("{:#}", verify_release(&t.ctx, r.id.short()).unwrap_err());
+        assert!(e.contains(says), "{e}");
+    };
+    verify_release(&t.ctx, r.id.short()).unwrap();
+
+    std::fs::write(dir.join("edit.zg"), SET2.replace("0.25", "0.75")).unwrap();
+    fails("edit.zg was changed");
+    // With a matching fingerprint, the edit still has to give the patch.
+    let record = std::fs::read_to_string(dir.join("release.json")).unwrap();
+    let other = Fingerprint::of_file(&dir.join("edit.zg")).unwrap().to_string();
+    std::fs::write(dir.join("release.json"), record.replace(&r.edit.as_ref().unwrap().to_string(), &other)).unwrap();
+    fails("another patch");
+    std::fs::write(dir.join("edit.zg"), SET2).unwrap();
+    std::fs::write(dir.join("release.json"), record.replace("\"changed_weights\": 2", "\"changed_weights\": 3")).unwrap();
+    fails("changed weights");
+    std::fs::write(dir.join("release.json"), &record).unwrap();
+
+    // A changed settings file in the built model is noticed, and built again.
+    let name = t.ctx.base.files.keys().find(|n| !n.ends_with(".safetensors")).expect("the tiny model has a settings file");
+    let built = t.ctx.built_dir().join(r.id.short()).join(name);
+    let before = std::fs::read(&built).unwrap();
+    std::fs::write(&built, "{}").unwrap();
+    build_release(&t.ctx, r.id.short(), None).unwrap();
+    assert_eq!(std::fs::read(&built).unwrap(), before);
+}
+
+#[test]
+fn verify_base_points_to_the_right_command() {
+    let t = common::tiny();
+    let e = format!("{:#}", verify_release(&t.ctx, "base").unwrap_err());
+    assert!(e.contains("zerograd base verify"), "{e}");
+}
+
+#[test]
+fn verify_needs_every_model_file_in_the_record() {
+    let t = common::tiny();
+    let r = apply_edit(&t.ctx, &common::write_edit(&t, "a", SET2)).unwrap();
+    let path = t.ctx.releases_dir().join(r.id.short()).join("release.json");
+    let mut record: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    record["model_files"] = serde_json::json!({});
+    std::fs::write(&path, record.to_string()).unwrap();
+    let e = format!("{:#}", verify_release(&t.ctx, r.id.short()).unwrap_err());
+    assert!(e.contains("missing from the record"), "{e}");
+}
+
+#[test]
+fn a_built_folder_is_exactly_the_model() {
+    let t = common::tiny();
+    let r = apply_edit(&t.ctx, &common::write_edit(&t, "a", SET2)).unwrap();
+    let built = t.ctx.built_dir().join(r.id.short());
+    std::fs::write(built.join("chat_template.jinja"), "x").unwrap();
+    build_release(&t.ctx, r.id.short(), None).unwrap();
+    assert!(!built.join("chat_template.jinja").exists());
+    // Applying again builds a folder that is gone.
+    std::fs::remove_dir_all(&built).unwrap();
+    cli_text(&t, &["apply", "edits/a.zg"]);
+    assert!(built.join("model.safetensors").exists());
+}
+
+#[test]
+fn an_edit_after_the_same_import_says_so() {
+    let t = common::tiny();
+    let ext = tempfile::tempdir().unwrap();
+    common::copy_base(&t, ext.path());
+    let e = t.ctx.inventory.resolve("layers.0.mlp.down_proj").unwrap();
+    common::poke_bf16(&ext.path().join("model.safetensors"), e, 0, 0.5);
+    zerograd::import::import_checkpoint(&t.ctx, ext.path(), Label::External, "x").unwrap();
+    common::write_edit(&t, "a", "parent: base\nauthor: test, effort none\n\nset layers.0.mlp.down_proj[0, 0] = 0.5\nwhy: a\n");
+    let out = cli_text(&t, &["apply", "edits/a.zg"]);
+    assert!(out.contains("an import already gave") && out.contains("External"), "{out}");
+}
+
+#[test]
+fn a_long_edit_lists_only_what_does_nothing() {
+    let t = common::tiny();
+    let mut text = String::from("parent: base\nauthor: test, effort none\n");
+    for i in 0..41 {
+        text += &format!("\nset layers.0.mlp.down_proj[0, 0] = {}\nwhy: a\n", if i == 40 { 39 } else { i } + 1);
+    }
+    common::write_edit(&t, "long", &text);
+    let out = cli_text(&t, &["check", "edits/long.zg"]);
+    assert_eq!(out.matches("changes ").count(), 1, "{out}"); // the last one repeats the one before
+    assert!(out.contains("the other 40 statements"), "{out}");
+}
+
+#[test]
+fn author_can_verify_a_release_with_the_owners_vector() {
+    let t = common::tiny();
+    let fp = zerograd::measured::save_measured(&t.ctx.runs_dir(), "r1", "v", &[1.0, 2.0, 3.0, 4.0]).unwrap();
+    let text = format!("parent: base\nauthor: test, effort none\n\nvector v = measured \"r1/v\" {fp}\nwhy: a\n\nadd v to layers.0.mlp.down_proj columns [0] strength 1.0\nwhy: b\n");
+    let r = apply_edit(&t.ctx, &common::write_edit(&t, "a", &text)).unwrap();
+    std::fs::write(t.ctx.root.join("p.md"), "nothing").unwrap();
+    zerograd::author::turn_on(&t.ctx.root, Some(&t.ctx.root.join("p.md"))).unwrap();
+    cli_text(&t, &["verify", r.id.short()]);
+    assert_eq!(common::cli(&t, &["check", "edits/a.zg"]).0, 1);
+}

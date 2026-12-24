@@ -63,6 +63,17 @@ target/release/zerograd apply edits/s4-roundtrip.zg
 
 These check the download, list some of the weights you can edit, and check and apply the small test edit. `zerograd --help` shows all commands.
 
+Comparing an edit with training has its own commands:
+
+| Command | What it does |
+|---|---|
+| `compare-edits <a> <b>` | shows how alike two releases' changes are: which weights, how large, which direction |
+| `places <release>` | writes the list of weights that the release changed |
+| `examples <run>` | turns a scored run's answers into training examples |
+| `job make train <list> --examples <run> --not-in <questions>` | prepares a Kaggle job that trains only the listed weights, and refuses questions that are kept back |
+| `import <folder> --label trained --source <where from> --only <places>` | saves the trained model as a release, and refuses it if other weights changed |
+| `score <run> --retry` | shows what asking the same model several times would bring |
+
 <details>
 <summary>Running the model (Windows)</summary>
 

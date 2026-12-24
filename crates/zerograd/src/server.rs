@@ -24,6 +24,8 @@ pub fn program(root: &Path) -> anyhow::Result<PathBuf> {
 /// A running llama-server. It is stopped when this is dropped.
 pub struct Server {
     child: Child,
+    #[cfg(windows)]
+    _job: Job,
     url: String,
 }
 
@@ -71,7 +73,12 @@ impl Server {
         let output: File = log.as_file().try_clone()?;
         cmd.stdin(Stdio::null()).stdout(output.try_clone()?).stderr(output);
         let child = cmd.spawn().with_context(|| format!("starting {}", program.display()))?;
-        let mut server = Server { child, url: format!("http://127.0.0.1:{port}") };
+        let mut server = Server {
+            #[cfg(windows)]
+            _job: Job::holding(&child)?,
+            child,
+            url: format!("http://127.0.0.1:{port}"),
+        };
 
         let started = Instant::now();
         loop {
@@ -98,6 +105,42 @@ impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A Windows "job": when zerograd ends, however it ends, Windows closes the job
+/// and stops the server in it. Without this, a killed zerograd would leave a
+/// server behind that keeps gigabytes of memory.
+#[cfg(windows)]
+pub struct Job(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Job {
+    pub fn holding(child: &Child) -> anyhow::Result<Job> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::*;
+        // SAFETY: plain calls with valid handles; `limits` lives through the call.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            ensure!(!job.is_null(), "creating a job: {}", std::io::Error::last_os_error());
+            let job = Job(job);
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let size = std::mem::size_of_val(&limits) as u32;
+            let set = SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size);
+            ensure!(set != 0, "setting up a job: {}", std::io::Error::last_os_error());
+            let put = AssignProcessToJobObject(job.0, child.as_raw_handle());
+            ensure!(put != 0, "putting llama-server into a job: {}", std::io::Error::last_os_error());
+            Ok(job)
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Job {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours and is closed once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
     }
 }
 

@@ -29,6 +29,22 @@ LIMIT = 30  # seconds per answer and variant
 WORKERS = 4
 MATH = ["final", "whole"]
 INSTRUCTIONS = ["strict_final", "loose_final", "strict_whole", "loose_whole"]
+LOADING = 300  # seconds for loading a checker
+# A right answer for each checker, as (key, text, variant). Checking it loads
+# everything the checker needs, and shows that it works.
+EXAMPLES = {
+    "math": ({"kind": "math", "answer": "0.5"}, "Hmm.\n</think>\n\n\\boxed{\\frac{1}{2}}", "final"),
+    "ifeval": (
+        {
+            "kind": "ifeval",
+            "prompt": "Write.",
+            "instruction_id_list": ["length_constraints:number_sentences", "language:response_language"],
+            "kwargs": [{"relation": "at least", "num_sentences": 2}, {"language": "en"}],
+        },
+        "Hmm.\n</think>\n\nThis is the first sentence. This is another one.",
+        "strict_final",
+    ),
+}
 
 
 def final(text: str) -> str | None:
@@ -102,14 +118,23 @@ def serve(check, pipe) -> None:
 class Worker:
     """Runs `check` in a process of its own, which is replaced when it hangs or crashes."""
 
-    def __init__(self, check=check, limit=LIMIT):
-        self.check, self.limit, self.process = check, limit, None
+    def __init__(self, check=check, limit=LIMIT, kinds=("math",)):
+        self.check, self.limit, self.kinds, self.process = check, limit, kinds, None
 
     def start(self) -> None:
+        """Loads the checkers first: on a busy computer that alone can take longer than one answer may."""
         self.pipe, theirs = multiprocessing.Pipe()
         self.process = multiprocessing.Process(target=serve, args=(self.check, theirs), daemon=True)
         self.process.start()
         theirs.close()
+        for kind in self.kinds:
+            try:
+                self.pipe.send(EXAMPLES[kind])
+                works = self.pipe.poll(LOADING) and self.pipe.recv()[0]
+            except (EOFError, OSError):
+                works = False
+            if not works:
+                sys.exit(f"the {kind} checker doesn't start")
 
     def stop(self) -> None:
         if self.process:
@@ -133,8 +158,9 @@ class Worker:
         return None, problem
 
 
-def score(answers, keys: dict, worker=Worker) -> tuple[list[dict], Counter]:
+def score(answers, keys: dict, worker=None) -> tuple[list[dict], Counter]:
     """One line per answer, in the same order, and how often what went wrong where."""
+    worker = worker or functools.partial(Worker, kinds={keys[a["id"]]["kind"] for a in answers})
     free, problems = queue.SimpleQueue(), Counter()
     workers = [worker() for _ in range(WORKERS)]
     for w in workers:
@@ -172,12 +198,9 @@ def read(path: str):
 
 def self_test(kinds: set) -> None:
     """Stops if a checker doesn't work here. Otherwise every answer would count as wrong."""
-    done = "Hmm.\n</think>\n\n"
-    task = {"prompt": "Write.", "instruction_id_list": ["length_constraints:number_sentences"], "kwargs": [{"relation": "at least", "num_sentences": 2}]}
-    if "math" in kinds and not check({"kind": "math", "answer": "0.5"}, done + r"\boxed{\frac{1}{2}}", "final"):
-        sys.exit("math-verify doesn't work here")
-    if "ifeval" in kinds and not check({"kind": "ifeval"} | task, done + "One is here. Two is there.", "strict_final"):
-        sys.exit("the IFEval checker doesn't work here")
+    for kind in kinds:
+        if not check(*EXAMPLES[kind]):
+            sys.exit(f"the {kind} checker doesn't work here")
 
 
 def main() -> None:

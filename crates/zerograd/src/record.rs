@@ -52,6 +52,7 @@ impl Sums {
 #[serde(deny_unknown_fields)]
 struct Line {
     id: String,
+    group: Option<String>,
     prompt: Option<String>,
     text: Option<String>,
     ids: Option<Vec<i64>>,
@@ -81,6 +82,8 @@ pub struct TextInput {
     /// Counted from 1, for error messages.
     pub line: usize,
     pub id: String,
+    /// Texts of one group (answers to the same question) stay in the same half.
+    pub group: Option<String>,
     /// Text that comes before the content.
     pub prompt: Option<String>,
     pub content: Content,
@@ -136,7 +139,7 @@ pub fn parse_texts(content: &str) -> anyhow::Result<Vec<TextInput>> {
             _ => bail!("line {line}: give exactly one of \"text\" and \"ids\""),
         };
         ensure!(l.prompt.as_deref() != Some(""), "line {line}: the prompt is empty");
-        let input = TextInput { line, id: l.id, prompt: l.prompt, content, label: l.label, spans: l.spans };
+        let input = TextInput { line, id: l.id, group: l.group, prompt: l.prompt, content, label: l.label, spans: l.spans };
         match &input.content {
             Content::Ids(ids) => drop(input.labels(ids.len())?),
             Content::Text(text) => ensure!(!text.is_empty(), "line {line}: the text is empty"),
@@ -152,9 +155,11 @@ pub fn parse_layers(s: &str) -> anyhow::Result<Vec<u32>> {
     let mut layers = BTreeSet::new();
     for part in s.split(',') {
         let (a, b) = part.split_once('-').unwrap_or((part, part));
-        let (a, b): (u32, u32) = (a.trim().parse()?, b.trim().parse()?);
-        ensure!(a <= b && b < crate::engine::LAYERS, "bad layers {part:?}: use 0 to {}", crate::engine::LAYERS - 1);
-        layers.extend(a..=b);
+        let last = crate::engine::LAYERS - 1;
+        match (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
+            (Ok(a), Ok(b)) if a <= b && b <= last => layers.extend(a..=b),
+            _ => bail!("bad layers {part:?}: use numbers from 0 to {last}, such as 0-{last} or 3,15"),
+        }
     }
     Ok(layers.into_iter().collect())
 }
@@ -168,12 +173,18 @@ pub struct Recorder {
     counts: BTreeMap<String, u64>,
     /// Texts in which each label occurs.
     texts: BTreeMap<String, u64>,
-    /// The first half: the 1st, 3rd, 5th... text in which a label occurs. Counted
-    /// per label, so labels that take turns in the file still get two halves.
+    /// Each label's longest text, in positions, and the sum of its positions'
+    /// places in their texts (counted from 0).
+    longest: BTreeMap<String, u64>,
+    places: BTreeMap<String, u64>,
+    /// Sums over the first half of the texts. A whole text goes to one half (see
+    /// `split_halves`). Otherwise it could be in one half as A and in the other as B.
     half_sums: BTreeMap<(String, Point, u32), Vec<f64>>,
     half_counts: BTreeMap<String, u64>,
-    /// The labels for which the current text is in the first half.
-    first_half: BTreeSet<String>,
+    /// Per label: texts in the first half minus texts in the second.
+    balance: BTreeMap<String, i64>,
+    /// Whether the current text is in the first half.
+    first_half: bool,
     /// Residual rows of sampled positions, `slot * 1024` onwards.
     samples: BTreeMap<(String, u32), Vec<f32>>,
     /// (text number, position) per slot.
@@ -181,6 +192,44 @@ pub struct Recorder {
     text: i64,
     labels: Vec<String>,
     slots: Vec<Option<usize>>,
+}
+
+/// Which texts go into the first half. All texts of a group stay together, and
+/// every label gets about as many texts in one half as in the other. The groups
+/// that matter most to a label are placed first, the others then even it out.
+pub fn split_halves(texts: &[(BTreeSet<&str>, Option<&str>)]) -> Vec<bool> {
+    let mut totals = BTreeMap::<&str, f64>::new();
+    let mut groups: Vec<(Vec<usize>, BTreeMap<&str, f64>)> = Vec::new();
+    let mut known = BTreeMap::new();
+    for (i, (labels, group)) in texts.iter().enumerate() {
+        let g = match group {
+            Some(name) => *known.entry(*name).or_insert(groups.len()),
+            None => groups.len(),
+        };
+        if g == groups.len() {
+            groups.push(Default::default());
+        }
+        groups[g].0.push(i);
+        for label in labels {
+            *totals.entry(label).or_default() += 1.0;
+            *groups[g].1.entry(label).or_default() += 1.0;
+        }
+    }
+    let largest = |counts: &BTreeMap<&str, f64>| counts.iter().map(|(l, n)| n / totals[l]).fold(0.0, f64::max);
+    groups.sort_by(|a, b| largest(&b.1).total_cmp(&largest(&a.1))); // keeps the order of equals
+    let mut halves = vec![true; texts.len()];
+    let mut ahead = BTreeMap::<&str, f64>::new(); // texts in the first half minus texts in the second
+    for (members, counts) in groups {
+        let uneven = |sign: f64| -> f64 {
+            counts.iter().map(|(l, n)| ((ahead.get(l).unwrap_or(&0.0) + sign * n) / totals[l]).powi(2)).sum()
+        };
+        let first = uneven(1.0) <= uneven(-1.0);
+        for (label, n) in counts {
+            *ahead.entry(label).or_default() += if first { n } else { -n };
+        }
+        members.into_iter().for_each(|i| halves[i] = first);
+    }
+    halves
 }
 
 impl Recorder {
@@ -195,7 +244,10 @@ impl Recorder {
             texts: BTreeMap::new(),
             half_sums: BTreeMap::new(),
             half_counts: BTreeMap::new(),
-            first_half: BTreeSet::new(),
+            longest: BTreeMap::new(),
+            places: BTreeMap::new(),
+            balance: BTreeMap::new(),
+            first_half: false,
             samples: BTreeMap::new(),
             sample_pos: BTreeMap::new(),
             text: -1,
@@ -206,22 +258,28 @@ impl Recorder {
 
     /// Starts the next text, with one label per position. Which positions are
     /// sampled is decided here, so every layer samples the same ones.
-    pub fn begin(&mut self, labels: Vec<String>) {
+    /// Without `first_half`, the text goes where its labels have fewer texts so far.
+    pub fn begin(&mut self, labels: Vec<String>, first_half: Option<bool>) {
         self.text += 1;
-        self.first_half.clear();
-        for label in labels.iter().collect::<BTreeSet<_>>() {
-            let texts = self.texts.entry(label.clone()).or_default();
-            *texts += 1;
-            if *texts % 2 == 1 {
-                self.first_half.insert(label.clone());
-            }
+        let mut here = BTreeMap::<&String, u64>::new();
+        for (place, label) in labels.iter().enumerate() {
+            *here.entry(label).or_default() += 1;
+            *self.places.entry(label.clone()).or_default() += place as u64;
+        }
+        let ahead: i64 = here.keys().map(|l| self.balance.get(*l).copied().unwrap_or(0)).sum();
+        self.first_half = first_half.unwrap_or(ahead <= 0);
+        for (label, n) in here {
+            *self.texts.entry(label.clone()).or_default() += 1;
+            *self.balance.entry(label.clone()).or_default() += if self.first_half { 1 } else { -1 };
+            let longest = self.longest.entry(label.clone()).or_default();
+            *longest = n.max(*longest);
         }
         self.slots = Vec::with_capacity(labels.len());
         for (pos, label) in labels.iter().enumerate() {
             let seen = self.counts.entry(label.clone()).or_default();
             *seen += 1;
             let seen = *seen;
-            if self.first_half.contains(label) {
+            if self.first_half {
                 *self.half_counts.entry(label.clone()).or_default() += 1;
             }
             let len = self.sample_pos.get(label).map_or(0, Vec::len);
@@ -257,7 +315,7 @@ impl Recorder {
             let pos = first + i;
             let label = &self.labels[pos];
             self.sums.entry((label.clone(), point, layer)).or_default().add(row);
-            if self.first_half.contains(label) {
+            if self.first_half {
                 let half = self.half_sums.entry((label.clone(), point, layer)).or_insert_with(|| vec![0.0; w]);
                 half.iter_mut().zip(row).for_each(|(s, &x)| *s += x as f64);
             }
@@ -296,6 +354,8 @@ impl Recorder {
     /// - `<label>/<point>/<layer>/half_sum`: F64, `[width]`, the first half's sum
     /// - `<label>/count`, `<label>/half_count`: U64, `[1]`, positions
     /// - `<label>/texts`: U64, `[1]`, texts in which the label occurs
+    /// - `<label>/longest`: U64, `[1]`, its positions in the text that has the most
+    /// - `<label>/places`: U64, `[1]`, the sum of its positions' places in their texts
     /// - `<label>/sample/<layer>`: F32, `[k, 1024]`, residual rows
     /// - `<label>/sample_pos`: I64, `[k, 2]`, text number and position (both from 0)
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
@@ -310,7 +370,13 @@ impl Recorder {
             let name = format!("{label}/{}/{layer}/half_sum", point.name());
             data.push((name, Dtype::F64, vec![sum.len()], bytes(&mut sum.iter().map(|x| x.to_le_bytes()))));
         }
-        for (name, counts) in [("count", &self.counts), ("half_count", &self.half_counts), ("texts", &self.texts)] {
+        for (name, counts) in [
+            ("count", &self.counts),
+            ("half_count", &self.half_counts),
+            ("texts", &self.texts),
+            ("longest", &self.longest),
+            ("places", &self.places),
+        ] {
             for (label, n) in counts {
                 data.push((format!("{label}/{name}"), Dtype::U64, vec![1], n.to_le_bytes().to_vec()));
             }
@@ -343,8 +409,8 @@ pub struct Stats {
     pub count: u64,
     pub mean: Vec<f64>,
     pub var: Vec<f64>,
-    /// The means of the two halves of the texts. None if there was only one
-    /// text, or if the recording is from before halves were stored.
+    /// The means of the two halves of the texts. None if all of the label's texts
+    /// are in one half (one text, or answers to one question), or if the recording is from before halves were stored.
     pub halves: Option<[Vec<f64>; 2]>,
 }
 
@@ -359,9 +425,10 @@ impl Recording {
     /// its file was changed.
     pub fn open(ctx: &Context, run: &str) -> anyhow::Result<Recording> {
         const FILE: &str = "record.safetensors";
+        crate::author::check_own(&ctx.root, run)?;
         let (record, dir) = crate::run::load(ctx, run)?;
         ensure!(record.kind == "record", "{run} is a {} run, not a recording", record.kind);
-        ensure!(record.finished.is_some(), "{run} is not finished");
+        ensure!(record.finished.is_some(), "{run} is not finished: if it is a Kaggle job, it has to be fetched first");
         let expected = record.outputs.get(FILE).with_context(|| format!("{run} has no {FILE}"))?;
         let bytes = std::fs::read(dir.join(FILE)).with_context(|| format!("{run}: reading {FILE}"))?;
         ensure!(Fingerprint::of_bytes(&bytes) == *expected, "{run}: {FILE} was changed");
@@ -417,6 +484,14 @@ impl Recording {
     /// Texts in which the label occurs. None for recordings from before this was stored.
     pub fn texts(&self, label: &str) -> Option<u64> {
         self.number(&format!("{label}/texts"))
+    }
+
+    /// The share of the label's positions that its longest text has, and the
+    /// average place in the text. None for recordings from before this was stored.
+    pub fn spread(&self, label: &str) -> Option<(f64, f64)> {
+        let n = self.count(label).ok()? as f64;
+        let number = |name: &str| self.number(&format!("{label}/{name}")).map(|x| x as f64 / n);
+        number("longest").zip(number("places"))
     }
 
     pub fn stats(&self, label: &str, point: Point, layer: u32) -> anyhow::Result<Stats> {
@@ -479,6 +554,7 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
 pub struct Tokenized {
     pub ids: Vec<i32>,
     pub labels: Vec<String>,
+    pub group: Option<String>,
 }
 
 /// Tokenizes every text and checks all of them, before anything is recorded.
@@ -501,7 +577,7 @@ pub fn prepare(
             if let Some(bad) = ids.iter().find(|&&i| i < 0 || i >= vocab) {
                 bail!("line {}: token id {bad} is outside the vocabulary of {vocab}", t.line);
             }
-            Ok(Tokenized { ids, labels })
+            Ok(Tokenized { ids, labels, group: t.group.clone() })
         })
         .collect()
 }
@@ -515,7 +591,7 @@ mod with_engine {
 
     use anyhow::{ensure, Context as _};
 
-    use super::{plan, prepare, Options, Recorder, Tokenized};
+    use super::{plan, prepare, split_halves, Options, Recorder, Tokenized};
     use crate::context::Context;
     use crate::engine::{Engine, Point};
     use crate::fingerprint::Fingerprint;
@@ -525,11 +601,13 @@ mod with_engine {
     /// Reads every text through the model, recording into `rec`.
     pub fn read_all(engine: &Engine, texts: &[Tokenized], rec: &mut Recorder) -> anyhow::Result<()> {
         let points: Vec<(Point, u32)> = rec.points.iter().copied().collect();
+        let known: Vec<_> = texts.iter().map(|t| (t.labels.iter().map(String::as_str).collect(), t.group.as_deref())).collect();
+        let halves = split_halves(&known);
         for (n, t) in texts.iter().enumerate() {
-            rec.begin(t.labels.clone());
+            rec.begin(t.labels.clone(), Some(halves[n]));
             engine.read(&t.ids, &points, &mut |p, l, first, rows| rec.rows(p, l, first, rows))?;
             if (n + 1) % 10 == 0 || n + 1 == texts.len() {
-                eprintln!("read {} of {} texts", n + 1, texts.len());
+                crate::log::progress(format_args!("read {} of {} texts", n + 1, texts.len()));
             }
         }
         Ok(())
@@ -543,13 +621,13 @@ mod with_engine {
         pub counts: BTreeMap<String, u64>,
     }
 
-    /// The whole `record` command. `reserve` is called with the number of texts
+    /// The whole `record` command. `reserve` is called with the run and the number of texts
     /// once they have all been checked, before the model reads anything.
     pub fn record(
         ctx: &Context,
         id: &str,
         o: &Options,
-        reserve: &mut dyn FnMut(usize) -> anyhow::Result<()>,
+        reserve: &mut dyn FnMut(&str, usize) -> anyhow::Result<()>,
     ) -> anyhow::Result<Recorded> {
         let plan = plan(ctx, id, o)?;
         let files = BTreeMap::from([("texts".to_string(), Fingerprint::of_bytes(plan.content.as_bytes()))]);
@@ -563,10 +641,15 @@ mod with_engine {
         };
         let engine = Engine::load(&crate::gguf::ensure(ctx, id, Format::F32)?)?;
         let texts = prepare(&plan.texts, engine.vocab_size(), &|text| engine.tokenize(text)).with_context(|| o.texts_file.display().to_string())?;
-        reserve(texts.len())?;
         let (run, dir) = match made {
-            Some(made) => made,
-            None => crate::run::create(ctx, "record", &plan.release, Format::F32, plan.settings, files)?,
+            Some(made) => {
+                reserve(&made.0.id, texts.len())?;
+                made
+            }
+            None => {
+                let made = crate::run::create(ctx, "record", &plan.release, Format::F32, plan.settings, files)?;
+                crate::run::pay(made, &mut |id| reserve(id, texts.len()))?
+            }
         };
 
         let mut rec = Recorder::new(o.points.clone(), o.sample, o.seed);

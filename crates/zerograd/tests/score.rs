@@ -47,7 +47,7 @@ fn accuracy_averages_within_problems() {
     let (answers, rows) = two_by_two();
     let run = answered(&t, &answers, twice(), 2, QUESTIONS);
     assert!(score::load(&t.ctx, &run).unwrap().is_none());
-    score::save(&t.ctx, &run, &rows).unwrap();
+    score::save(&t.ctx, &run, &rows, "").unwrap();
     let s = score::load(&t.ctx, &run).unwrap().unwrap();
     assert_eq!(s.rates("final").unwrap(), [0.5, 0.0]);
     assert_eq!(s.rates("whole").unwrap(), [1.0, 0.5]);
@@ -67,8 +67,8 @@ fn scores_must_fit_the_answers() {
     let t = project(false);
     let (answers, rows) = two_by_two();
     let run = answered(&t, &answers, twice(), 2, QUESTIONS);
-    assert!(score::save(&t.ctx, &run, &rows[..3]).is_err());
-    score::save(&t.ctx, &run, &rows).unwrap();
+    assert!(score::save(&t.ctx, &run, &rows[..3], "").is_err());
+    score::save(&t.ctx, &run, &rows, "").unwrap();
     // Resuming a run adds answers, and then the old scores are no longer its scores.
     let (record, dir) = zerograd::run::load(&t.ctx, &run).unwrap();
     let record = zerograd::run::reopen(&dir, record).unwrap();
@@ -87,9 +87,9 @@ fn compare_shows_paired_accuracy() {
     let runs: Vec<String> = (0..2).map(|_| answered(&t, &answers, twice(), 2, QUESTIONS)).collect();
     let (_, out) = cli(&t, &["compare", &runs[0], &runs[1]]);
     assert!(out.contains("zerograd score"), "{out}");
-    score::save(&t.ctx, &runs[0], &rows).unwrap();
+    score::save(&t.ctx, &runs[0], &rows, "").unwrap();
     let better: Vec<Row> = rows.iter().map(|r| row(&r.id, r.sample, true, true)).collect();
-    score::save(&t.ctx, &runs[1], &better).unwrap();
+    score::save(&t.ctx, &runs[1], &better, "").unwrap();
     let c = zerograd::analysis::compare::compare(&t.ctx, &runs[0], &runs[1]).unwrap();
     let [a, b, difference] = c.accuracy.unwrap();
     assert_eq!((a.value, b.value, difference.value), (0.25, 1.0, 0.75));
@@ -134,7 +134,7 @@ fn published_numbers_only_for_the_full_original_test() {
     other.release = Fingerprint::of_bytes(b"edited");
     assert!(published(&t.ctx, &other).unwrap().is_none());
 
-    score::save(&t.ctx, &run, &rows).unwrap();
+    score::save(&t.ctx, &run, &rows, "").unwrap();
     let (code, out) = cli(&t, &["score", &run]);
     let line = out.lines().find(|l| l.starts_with("final")).unwrap();
     assert!(code == 0 && line.contains("13.8 %") && line.ends_with("yes"), "{out}"); // 0 to 50 %
@@ -152,4 +152,46 @@ fn an_incomplete_run_is_not_scored() {
     let run = answered(&t, &two_by_two().0[..3], twice(), 2, QUESTIONS);
     let (code, out) = cli(&t, &["score", &run]);
     assert!(code == 1 && out.contains("1 of 4") && out.contains("--resume"), "{out}");
+}
+
+#[test]
+fn scores_remember_the_key_and_the_failures() {
+    let t = project(false);
+    let (answers, rows) = two_by_two();
+    let runs: Vec<String> = (0..2).map(|_| answered(&t, &answers, twice(), 2, QUESTIONS)).collect();
+    score::save(&t.ctx, &runs[0], &rows, "counted as wrong: 3 of 4").unwrap();
+    // The failures are shown every time, not only the first.
+    for _ in 0..2 {
+        assert!(cli(&t, &["score", &runs[0]]).1.contains("counted as wrong: 3 of 4"));
+    }
+    score::save(&t.ctx, &runs[1], &rows, "").unwrap();
+    let (_, out) = cli(&t, &["compare", &runs[0], &runs[1]]);
+    assert!(out.contains("A: counted as wrong: 3 of 4") && !out.contains("B: counted"), "{out}");
+    // Other right answers: the old scores are not used, and not compared with new ones.
+    let key = KEY.replace("canary", "other");
+    write_data(&t, &[("practice/pool.jsonl", QUESTIONS, false), ("practice/pool.key.jsonl", &key, false)]);
+    assert_eq!(cli(&t, &["score", &runs[0]]).0, 1); // wants to score again, and there is no Python here
+    score::save(&t.ctx, &runs[1], &rows, "").unwrap();
+    assert!(zerograd::analysis::compare::compare(&t.ctx, &runs[0], &runs[1]).unwrap().accuracy.is_none());
+}
+
+#[test]
+fn retry_shows_one_result_per_question_and_keeps_the_scores() {
+    let t = project(false);
+    let (answers, rows) = two_by_two();
+    let run = answered(&t, &answers, twice(), 2, QUESTIONS);
+    score::save(&t.ctx, &run, &rows, "").unwrap();
+    let scores = std::fs::read(t.ctx.runs_dir().join(&run).join("scores.jsonl")).unwrap();
+    let fake = "import sys\nopen(sys.argv[3], 'w').write('{\"id\":\"a\",\"sample\":0,\"final\":true,\"whole\":true}\\n{\"id\":\"b\",\"sample\":0,\"final\":false,\"whole\":true}\\n')\nprint('final: 12 tokens')\n";
+    std::fs::write(t.ctx.root.join("tools/score/retry.py"), fake).unwrap();
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let r = std::process::Command::new(env!("CARGO_BIN_EXE_zerograd"))
+        .args(["score", &run, "--retry"])
+        .current_dir(&t.ctx.root)
+        .env("ZEROGRAD_SCORE_PYTHON", zerograd::gguf::python(&repository))
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success() && out.contains("50.0 %") && out.contains("100.0 %") && out.contains("12 tokens"), "{out}");
+    assert_eq!(std::fs::read(t.ctx.runs_dir().join(&run).join("scores.jsonl")).unwrap(), scores);
 }

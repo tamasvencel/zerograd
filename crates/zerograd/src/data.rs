@@ -1,8 +1,8 @@
 //! The question files under `data/`, as listed in `data/manifest.json`. The
 //! files themselves aren't in git; `tools/data/prepare.py` makes them.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
 use serde::Deserialize;
@@ -59,7 +59,8 @@ pub fn sealed_run(root: &Path, run: &RunRecord) -> anyhow::Result<bool> {
 
 /// `count` random questions of the practice pool, ready for `generate`. The
 /// same seed always picks the same ones. `from` is gsm8k or math; None is both.
-pub fn pick(root: &Path, count: usize, seed: u64, from: Option<&str>) -> anyhow::Result<String> {
+/// Questions that are in one of the files `without` are left out.
+pub fn pick(root: &Path, count: usize, seed: u64, from: Option<&str>, without: &[PathBuf]) -> anyhow::Result<String> {
     const FILE: &str = "practice/pool.jsonl";
     let manifest = Manifest::load(root)?;
     let info = manifest.files.get(FILE).with_context(|| format!("data/manifest.json has no {FILE}"))?;
@@ -67,10 +68,16 @@ pub fn pick(root: &Path, count: usize, seed: u64, from: Option<&str>) -> anyhow:
         .with_context(|| format!("reading data/{FILE} (make it with tools/data/prepare.py)"))?;
     ensure!(Fingerprint::of_bytes(text.as_bytes()) == info.fingerprint, "data/{FILE} was changed");
 
+    let mut used = BTreeSet::new();
+    for file in without {
+        let text = std::fs::read_to_string(root.join(file)).with_context(|| format!("reading {}", file.display()))?;
+        let questions = crate::generate::parse_problems(&text).with_context(|| file.display().to_string())?;
+        used.extend(questions.into_iter().map(|p| p.id));
+    }
     // Every id starts with its source: gsm8k-train-17, math-train-algebra-5.
     let mut lines = Vec::new();
     for (problem, line) in crate::generate::parse_problems(&text)?.iter().zip(text.lines()) {
-        if from.is_none_or(|f| problem.id.split('-').next() == Some(f)) {
+        if from.is_none_or(|f| problem.id.split('-').next() == Some(f)) && !used.contains(&problem.id) {
             lines.push(line);
         }
     }

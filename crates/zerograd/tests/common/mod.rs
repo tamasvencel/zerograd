@@ -129,7 +129,7 @@ pub fn rows(positions: std::ops::Range<usize>, value: impl Fn(usize) -> f32) -> 
 pub fn recorded_at(layers: &[u32], texts: &[&[(&str, f32)]]) -> Recorder {
     let mut rec = Recorder::new(layers.iter().map(|&l| (Point::Residual, l)).collect(), 0, 1);
     for text in texts {
-        rec.begin(text.iter().map(|(l, _)| l.to_string()).collect());
+        rec.begin(text.iter().map(|(l, _)| l.to_string()).collect(), None);
         for &layer in layers {
             rec.rows(Point::Residual, layer, 0, &rows(0..text.len(), |p| text[p].1)).unwrap();
         }

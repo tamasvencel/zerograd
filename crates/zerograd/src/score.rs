@@ -32,10 +32,17 @@ struct Header {
     answers: Fingerprint,
     /// Fingerprint of the checkers' code and versions.
     scorer: Fingerprint,
+    /// Fingerprint of the right answers.
+    key: Fingerprint,
+    /// How often a checker failed; empty if never.
+    notes: String,
 }
 
 pub struct Scores {
     pub scorer: Fingerprint,
+    pub key: Fingerprint,
+    /// How often a checker failed; empty if never.
+    pub notes: String,
     pub rows: Vec<Row>,
 }
 
@@ -83,13 +90,22 @@ fn answers_fingerprint(run: &RunRecord) -> anyhow::Result<&Fingerprint> {
     run.outputs.get("answers.jsonl").with_context(|| format!("{} has no finished answers", run.id))
 }
 
+/// The right answers to a run's questions: the file and its fingerprint.
+fn key_of(ctx: &Context, run: &RunRecord, answers: &[AnswerInfo]) -> anyhow::Result<(PathBuf, Fingerprint)> {
+    let questions = run.inputs.get("problems").with_context(|| format!("{} doesn't say which questions it had", run.id))?;
+    let path = key(&ctx.root, questions, &mut answers.iter().map(|a| a.id.as_str()))?;
+    let fingerprint = Fingerprint::of_file(&path)?;
+    Ok((path, fingerprint))
+}
+
 /// Saves the scores of a finished run. There must be one for every answer.
-pub fn save(ctx: &Context, run: &str, rows: &[Row]) -> anyhow::Result<()> {
+/// `notes` says how often a checker failed.
+pub fn save(ctx: &Context, run: &str, rows: &[Row], notes: &str) -> anyhow::Result<()> {
     let Answers { run: record, answers, .. } = read_answers::<AnswerInfo>(ctx, run)?;
     let scored: BTreeSet<_> = rows.iter().map(|r| (r.id.as_str(), r.sample)).collect();
     let wanted: BTreeSet<_> = answers.iter().map(|a| (a.id.as_str(), a.sample)).collect();
     ensure!(scored == wanted && rows.len() == answers.len(), "{run}: the scores don't fit the answers");
-    let header = Header { answers: answers_fingerprint(&record)?.clone(), scorer: scorer(&ctx.root)? };
+    let header = Header { answers: answers_fingerprint(&record)?.clone(), scorer: scorer(&ctx.root)?, key: key_of(ctx, &record, &answers)?.1, notes: notes.into() };
     let mut text = serde_json::to_string(&header)? + "\n";
     for row in rows {
         text += &(serde_json::to_string(row)? + "\n");
@@ -108,11 +124,12 @@ pub fn load(ctx: &Context, run: &str) -> anyhow::Result<Option<Scores>> {
     }
     let text = std::fs::read_to_string(&path)?;
     let mut lines = text.lines();
-    let header: Header = serde_json::from_str(lines.next().unwrap_or("")).with_context(|| format!("{run}: scores.jsonl"))?;
+    let header: Header = serde_json::from_str(lines.next().unwrap_or(""))
+        .with_context(|| format!("{run}: can't read scores.jsonl; score it again"))?;
     ensure!(header.answers == *answers_fingerprint(&record)?, "{run} has other answers now: score it again");
     let rows = lines.map(serde_json::from_str).collect::<Result<Vec<Row>, _>>().with_context(|| format!("{run}: scores.jsonl"))?;
     ensure!(!rows.is_empty(), "{run}: scores.jsonl is empty");
-    Ok(Some(Scores { scorer: header.scorer, rows }))
+    Ok(Some(Scores { scorer: header.scorer, key: header.key, notes: header.notes, rows }))
 }
 
 /// The file with the right answers to a run's questions: the one that belongs
@@ -141,7 +158,7 @@ pub fn key(root: &Path, questions: &Fingerprint, ids: &mut dyn Iterator<Item = &
 }
 
 /// Runs the checkers. Returns the rows and what they printed (counts only).
-fn check(root: &Path, answers: &Path, key: &Path) -> anyhow::Result<(Vec<Row>, String)> {
+fn check(root: &Path, script: &str, answers: &Path, key: &Path) -> anyhow::Result<(Vec<Row>, String)> {
     let python = match std::env::var_os("ZEROGRAD_SCORE_PYTHON") {
         Some(p) => PathBuf::from(p),
         None if cfg!(windows) => root.join("tools/.venv-score/Scripts/python.exe"),
@@ -152,12 +169,12 @@ fn check(root: &Path, answers: &Path, key: &Path) -> anyhow::Result<(Vec<Row>, S
     let out = tmp.path().join("scores.jsonl");
     let r = Command::new(&python)
         .args(["-X", "utf8"])
-        .arg(root.join("tools/score/score.py"))
+        .arg(root.join("tools/score").join(script))
         .args([answers, key, &out])
         .output()
         .with_context(|| format!("running {}", python.display()))?;
     let (printed, errors) = (String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
-    ensure!(r.status.success(), "tools/score/score.py failed: {}", errors.trim().lines().last().unwrap_or("no message"));
+    ensure!(r.status.success(), "tools/score/{script} failed: {}", errors.trim().lines().last().unwrap_or("no message"));
     let text = std::fs::read_to_string(&out)?;
     let rows = text.lines().map(serde_json::from_str).collect::<Result<Vec<Row>, _>>()?;
     Ok((rows, printed.trim().replace("\r\n", "\n")))
@@ -166,13 +183,23 @@ fn check(root: &Path, answers: &Path, key: &Path) -> anyhow::Result<(Vec<Row>, S
 pub struct Scored {
     pub answers: Vec<AnswerInfo>,
     pub scores: Scores,
-    /// How often a checker failed; empty if never.
-    pub notes: String,
     pub published: Option<Published>,
 }
 
-/// The whole `score` command. A run that this scorer already scored isn't scored again.
-pub fn score(ctx: &Context, run: &str) -> anyhow::Result<Scored> {
+/// What asking again would bring: the first two of a question's answers that agree
+/// count as its answer (tools/score/retry.py). One row per question. It isn't
+/// saved, because it belongs to no single answer.
+pub fn retry(ctx: &Context, run: &str) -> anyhow::Result<Scores> {
+    let Answers { run: record, answers, missing } = read_answers::<AnswerInfo>(ctx, run)?;
+    ensure!(missing == 0, "{missing} answers are missing from {run}; finish it with --resume first");
+    let (path, key) = key_of(ctx, &record, &answers)?;
+    let (rows, notes) = check(&ctx.root, "retry.py", &ctx.runs_dir().join(run).join("answers.jsonl"), &path)?;
+    Ok(Scores { scorer: scorer(&ctx.root)?, key, notes, rows })
+}
+
+/// The whole `score` command. A run that this scorer already scored with the
+/// same right answers isn't scored again, unless `again` is set.
+pub fn score(ctx: &Context, run: &str, again: bool) -> anyhow::Result<Scored> {
     let Answers { run: record, answers, missing } = read_answers::<AnswerInfo>(ctx, run)?;
     ensure!(
         missing == 0,
@@ -181,16 +208,17 @@ pub fn score(ctx: &Context, run: &str) -> anyhow::Result<Scored> {
     );
     let published = published(ctx, &record)?;
     let current = scorer(&ctx.root)?;
-    if let Ok(Some(scores)) = load(ctx, run)
+    let (path, key) = key_of(ctx, &record, &answers)?;
+    if !again
+        && let Ok(Some(scores)) = load(ctx, run)
         && scores.scorer == current
+        && scores.key == key
     {
-        return Ok(Scored { answers, scores, notes: String::new(), published });
+        return Ok(Scored { answers, scores, published });
     }
-    let questions = record.inputs.get("problems").with_context(|| format!("{run} doesn't say which questions it had"))?;
-    let key = key(&ctx.root, questions, &mut answers.iter().map(|a| a.id.as_str()))?;
-    let (rows, notes) = check(&ctx.root, &ctx.runs_dir().join(run).join("answers.jsonl"), &key)?;
-    save(ctx, run, &rows)?;
-    Ok(Scored { answers, scores: Scores { scorer: current, rows }, notes, published })
+    let (rows, notes) = check(&ctx.root, "score.py", &ctx.runs_dir().join(run).join("answers.jsonl"), &path)?;
+    save(ctx, run, &rows, &notes)?;
+    Ok(Scored { answers, scores: Scores { scorer: current, key, notes, rows }, published })
 }
 
 /// MIT's numbers for the original model.

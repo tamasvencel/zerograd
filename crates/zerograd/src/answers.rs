@@ -23,11 +23,7 @@ pub fn open(ctx: &Context, run: &str) -> anyhow::Result<Answers<Answer>> {
         !crate::data::sealed_run(&ctx.root, &record)?,
         "the questions of {run} are sealed: its answers stay unread, and only totals are reported"
     );
-    ensure!(
-        !crate::author::is_on(&ctx.root) || crate::author::made_run(&ctx.root, run)?,
-        "{run} is the owner's run, so its answers didn't use up practice runs and the author can't read them; \
-         generate your own"
-    );
+    crate::author::check_own(&ctx.root, run)?;
     read_answers(ctx, run)
 }
 
@@ -76,8 +72,14 @@ pub struct Labelled {
     pub texts: usize,
     /// Positions per label. The questions come on top, labelled `prompt`.
     pub positions: BTreeMap<&'static str, usize>,
-    /// Answers left out because they contain an unknown token.
+    /// Answers left out because they are empty or contain an unknown token.
     pub left_out: usize,
+    /// Answers that the run hasn't finished.
+    pub missing: usize,
+    /// Answers without a loop that were cut at `max_tokens`.
+    pub cut: usize,
+    /// Answers whose loop starts only after `max_tokens`, so none of it is used.
+    pub late_loops: usize,
 }
 
 /// Writes `runs/<run>/texts.jsonl` for `record`: every answer after its question.
@@ -93,6 +95,9 @@ pub fn label(ctx: &Context, run: &str, after_loop: usize, max_tokens: usize) -> 
         texts: 0,
         positions: BTreeMap::new(),
         left_out: 0,
+        missing: all.missing,
+        cut: 0,
+        late_loops: 0,
     };
     let mut lines = String::new();
     for a in &all.answers {
@@ -110,6 +115,8 @@ pub fn label(ctx: &Context, run: &str, after_loop: usize, max_tokens: usize) -> 
             (None, Stop::Finished) => "finished",
             (None, _) => "limit",
         };
+        out.cut += usize::from(found.is_none() && end < a.tokens.len());
+        out.late_loops += usize::from(found.is_some_and(|l| l.start >= max_tokens));
         let question = questions.get(&a.id).with_context(|| format!("{run} has no question {}", a.id))?;
         let mut spans = Vec::new();
         if start < end {
@@ -121,11 +128,68 @@ pub fn label(ctx: &Context, run: &str, after_loop: usize, max_tokens: usize) -> 
             }
         }
         let id = format!("{}-{}", a.id, a.sample);
-        let line = json!({ "id": id, "prompt": render(&question.question), "ids": ids, "label": label, "spans": spans });
+        let line = json!({ "id": id, "group": a.id, "prompt": render(&question.question), "ids": ids, "label": label, "spans": spans });
         lines += &format!("{line}\n");
         out.texts += 1;
     }
     ensure!(out.texts > 0, "none of the answers can be used");
+    std::fs::write(&out.file, lines)?;
+    Ok(out)
+}
+
+/// What `examples` wrote.
+#[derive(Debug, Default)]
+pub struct Examples {
+    pub file: PathBuf,
+    /// Examples of the start of a loop.
+    pub loops: usize,
+    /// Whole answers that are right.
+    pub right: usize,
+    /// Left out: finished, but wrong.
+    pub wrong: usize,
+    /// Left out: neither finished nor in a loop.
+    pub unfinished: usize,
+    /// Left out: contains a token whose id is unknown.
+    pub unknown: usize,
+}
+
+/// Writes `runs/<run>/examples.jsonl`, which training learns from: every answer
+/// up to its loop with the token that began the loop, and every whole answer
+/// that was scored right. Only the original model's answers to practice
+/// questions: scoring already refuses questions from anywhere else.
+pub fn examples(ctx: &Context, run: &str) -> anyhow::Result<Examples> {
+    let all = open(ctx, run)?;
+    ensure!(all.run.release == ctx.base.id, "{run} has answers of another model: training only uses those of the original model");
+    let scores = crate::score::load(ctx, run)?.with_context(|| format!("score the run first: zerograd score {run}"))?;
+    let questions = questions(ctx, &all.run)?;
+    let mut out = Examples { file: ctx.runs_dir().join(run).join("examples.jsonl"), ..Default::default() };
+    let mut lines = String::new();
+    for a in &all.answers {
+        let (kind, answer, reject) = match loop_in(a) {
+            Some(l) => ("loop", &a.tokens[..l.start], Some(a.tokens[l.start])),
+            None if a.stop != Stop::Finished => {
+                out.unfinished += 1;
+                continue;
+            }
+            None if scores.is_right(&a.id, a.sample) != Some(true) => {
+                out.wrong += 1;
+                continue;
+            }
+            None => ("right", &a.tokens[..], None),
+        };
+        if answer.contains(&UNKNOWN_TOKEN) || reject == Some(UNKNOWN_TOKEN) {
+            out.unknown += 1;
+            continue;
+        }
+        *(if reject.is_some() { &mut out.loops } else { &mut out.right }) += 1;
+        let question = questions.get(&a.id).with_context(|| format!("{run} has no question {}", a.id))?;
+        let line = json!({
+            "id": a.id, "sample": a.sample, "kind": kind,
+            "prompt": render(&question.question), "answer": answer, "reject": reject,
+        });
+        lines += &format!("{line}\n");
+    }
+    ensure!(!lines.is_empty(), "none of the answers can be trained on");
     std::fs::write(&out.file, lines)?;
     Ok(out)
 }

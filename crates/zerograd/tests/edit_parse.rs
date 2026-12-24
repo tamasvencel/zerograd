@@ -130,3 +130,19 @@ fn parent_can_be_a_release_id() {
     assert_eq!(f.parent, ParentRef::Release("sha256:0123456789ab".into()));
     assert!(parse_edit(&GOOD.replace("parent: base", "parent: sha256:0123")).is_err());
 }
+
+#[test]
+fn a_comment_in_a_list_keeps_the_line_numbers() {
+    let text = "parent: base\nauthor: test, effort none\n\nvector v = typed [1.0,\n# half\n0.5,\noops]\nwhy: a\n";
+    let errors = parse_edit(text).unwrap_err();
+    assert_eq!(errors[0].line, 7, "{errors:?}");
+}
+
+#[test]
+fn a_bad_parent_gives_one_error() {
+    let errors = parse_edit("parent: abc\nauthor: test, effort none\n").unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    // The form that `apply` prints works.
+    let ok = parse_edit("parent: 16fe4690ef1b\nauthor: test, effort none\n").unwrap();
+    assert_eq!(ok.parent, ParentRef::Release("16fe4690ef1b".into()));
+}

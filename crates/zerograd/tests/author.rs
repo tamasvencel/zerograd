@@ -92,16 +92,19 @@ fn changed_log_line_is_detected() {
 fn fifty_first_practice_run_is_refused() {
     let t = author_project();
     let root = &t.ctx.root;
-    for _ in 0..49 {
-        reserve(root, 512, 0, &[]).unwrap();
+    for i in 0..49 {
+        reserve(root, &format!("r{i}"), 512, 0, &[]).unwrap();
     }
     assert_eq!(log(&t).practice_used(), 49);
-    let e = reserve(root, 513, 0, &[]).unwrap_err().to_string(); // needs 2
+    let e = reserve(root, "big", 513, 0, &[]).unwrap_err().to_string(); // needs 2
     assert!(e.contains("practice limit"), "{e}");
     assert_eq!(log(&t).practice_used(), 49);
-    reserve(root, 0, 1024, &[]).unwrap();
+    reserve(root, "texts", 0, 1024, &[]).unwrap();
     assert_eq!(log(&t).practice_used(), 50);
-    assert!(reserve(root, 1, 0, &[]).is_err());
+    assert!(reserve(root, "one more", 1, 0, &[]).is_err());
+    // Continuing a run that is paid for costs nothing, so it still works.
+    reserve(root, "r7", 512, 0, &["--resume=r7".into()]).unwrap();
+    assert_eq!(log(&t).practice_used(), 50);
 }
 
 #[test]
@@ -110,7 +113,7 @@ fn reserving_at_the_same_time_never_passes_the_limit() {
     let root = &t.ctx.root;
     let ok = std::thread::scope(|s| {
         let threads: Vec<_> = (0..6)
-            .map(|_| s.spawn(|| (0..10).filter(|_| reserve(root, 1, 0, &[]).is_ok()).count()))
+            .map(|n| s.spawn(move || (0..10).filter(|i| reserve(root, &format!("{n}-{i}"), 1, 0, &[]).is_ok()).count()))
             .collect();
         threads.into_iter().map(|h| h.join().unwrap()).sum::<usize>()
     });
@@ -121,7 +124,7 @@ fn reserving_at_the_same_time_never_passes_the_limit() {
 #[test]
 fn refund_gives_a_run_back() {
     let t = author_project();
-    reserve(&t.ctx.root, 1, 0, &[]).unwrap(); // entry 2
+    reserve(&t.ctx.root, "r", 1, 0, &[]).unwrap(); // entry 2
     author::turn_off(&t.ctx.root).unwrap();
     assert_eq!(cli(&t, &["author", "refund", "2", "--why", "job crashed"]).0, 0);
     assert_eq!(log(&t).practice_used(), 0);
@@ -139,6 +142,9 @@ fn author_cannot_leave_author_mode_or_import() {
         &["author", "refund", "1", "--why", "x"],
         &["base", "init", "models/base"],
         &["import", "models/base", "--label", "external", "--source", "x"],
+        &["places", "base"],
+        &["compare-edits", "x", "y"],
+        &["score", "x", "--retry"],
     ] {
         let (code, shown) = cli(&t, args);
         assert_eq!(code, 1, "{args:?}");
@@ -186,4 +192,92 @@ fn start_needs_the_prior_text_once() {
     author::turn_off(&t.ctx.root).unwrap();
     assert_eq!(cli(&t, &["author", "start"]).0, 0);
     assert_eq!(log(&t).entries().len(), 1);
+}
+
+#[test]
+fn only_the_authors_own_files_are_read() {
+    let t = author_project();
+    let root = &t.ctx.root;
+    std::fs::write(root.join(".env"), "KEY=canary\n").unwrap();
+    std::fs::create_dir_all(root.join("runs/r")).unwrap();
+    std::fs::write(root.join("runs/r/scores.jsonl"), "{\"canary\":1}\n").unwrap();
+    std::fs::write(root.join("runs/r/texts.jsonl"), "canary\n").unwrap();
+    let outside = root.join(".env").display().to_string();
+    for file in [".env", "runs/r/scores.jsonl", "edits/../.env", "./edits/../.env", &outside, "edits/sub/a.zg"] {
+        for command in ["check", "apply"] {
+            let (code, out) = cli(&t, &[command, file]);
+            assert!(code == 1 && out.contains("author mode") && !out.contains("canary"), "{command} {file}: {out}");
+        }
+    }
+    // Questions and texts are quoted in error messages too.
+    for args in [
+        ["generate", "base", "--problems", ".env"].as_slice(),
+        &["generate", "base", "--problems", "runs/r/scores.jsonl"],
+        &["record", "base", "--layers", "0", "--texts", ".env"],
+        &["record", "base", "--layers", "0", "--texts", "runs/r/texts.jsonl"], // the owner's run
+        &["pick", "--count", "1", "--seed", "1", "--without", ".env", "--out", "edits/q.jsonl"],
+    ] {
+        let (code, out) = cli(&t, args);
+        assert!(code != 0 && !out.contains("canary"), "{args:?}: {out}");
+    }
+    assert_eq!(cli(&t, &["check", "edits/a.zg"]).0, 0);
+    assert_eq!(cli(&t, &["refcheck", "base", "--reference", "x"]).0, 1);
+}
+
+#[test]
+fn a_hard_link_is_not_an_own_file() {
+    let t = author_project();
+    let root = &t.ctx.root;
+    std::fs::write(root.join(".env"), "KEY=canary\n").unwrap();
+    std::fs::hard_link(root.join(".env"), root.join("edits/linked.zg")).unwrap();
+    let (code, out) = cli(&t, &["check", "edits/linked.zg"]);
+    assert!(code == 1 && out.contains("link") && !out.contains("canary"), "{out}");
+}
+
+#[test]
+fn only_own_runs_can_be_looked_into() {
+    let t = author_project();
+    let root = &t.ctx.root;
+    let own = |run: &str| author::check_own(root, run);
+    assert!(own("r").unwrap_err().to_string().contains("owner"));
+    // The owner's run can't be continued, and trying costs nothing.
+    let e = reserve(root, "r", 1, 0, &["generate".into(), "--resume=r".into()]).unwrap_err().to_string();
+    assert!(e.contains("owner") && own("r").is_err() && log(&t).practice_used() == 0, "{e}");
+    reserve(root, "mine", 1, 0, &["generate".into()]).unwrap();
+    own("mine").unwrap();
+    // A refunded run is no longer readable: nobody was to see its results.
+    let entry = log(&t).entries().last().unwrap().seq.to_string();
+    author::turn_off(root).unwrap();
+    assert_eq!(cli(&t, &["author", "refund", &entry, "--why", "crashed"]).0, 0);
+    author::turn_on(root, None).unwrap();
+    assert!(own("mine").is_err());
+    // Going on with it costs the whole run again, once, and then it is readable.
+    let resume = ["generate".into(), "--resume=mine".into()];
+    for _ in 0..2 {
+        reserve(root, "mine", 600, 0, &resume).unwrap();
+        own("mine").unwrap();
+        assert_eq!(log(&t).practice_used(), 2);
+    }
+}
+
+#[test]
+fn author_cannot_look_into_outside_models() {
+    let t = author_project();
+    let root = &t.ctx.root;
+    author::turn_off(root).unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    common::copy_base(&t, ext.path());
+    let e = t.ctx.inventory.resolve("layers.0.mlp.down_proj").unwrap();
+    common::poke_bf16(&ext.path().join("model.safetensors"), e, 0, 0.5);
+    let outside = zerograd::import::import_checkpoint(&t.ctx, ext.path(), zerograd::edit::Label::External, "x").unwrap().id;
+    let child = format!("parent: {outside}\nauthor: test, effort none\n\nset layers.0.mlp.down_proj[0, 1] = 0.5\nwhy: a\n");
+    let child = zerograd::release::apply_edit(&t.ctx, &common::write_edit(&t, "child", &child)).unwrap().id;
+    author::turn_on(root, None).unwrap();
+    for id in [outside.short(), child.short()] {
+        for args in [["inspect", "layers.0.mlp.down_proj", "--model", id].as_slice(), &["release", "show", id], &["verify", id]] {
+            let (code, out) = cli(&t, args);
+            assert!(code == 1 && out.contains("outside"), "{args:?}: {out}");
+        }
+    }
+    assert_eq!(cli(&t, &["check", "edits/child.zg"]).0, 1);
 }

@@ -48,8 +48,22 @@ enum Command {
     },
     /// Rebuild a release from the base and its patches and compare with its record.
     Verify { id: String },
+    /// Compare what two releases changed: which weights, how much, and how alike (owner only).
+    CompareEdits { a: String, b: String },
+    /// Write the list of weights in which a release differs from the base, for training.
+    Places {
+        id: String,
+        /// Draw as many random places of the same shape instead, away from the release's.
+        #[arg(long, value_name = "SEED")]
+        random: Option<u64>,
+        /// List every weight of the edited columns, also those that kept their value.
+        /// Needed for training a direction.
+        #[arg(long)]
+        whole_columns: bool,
+    },
     /// Import an outside checkpoint folder as a release (diff against the base).
     Import {
+        /// The model folder. For a trained model also a patch file.
         folder: PathBuf,
         /// external (someone else's model) or trained (a fine-tuned baseline).
         #[arg(long, value_parser = ["external", "trained"])]
@@ -57,6 +71,10 @@ enum Command {
         /// Where the checkpoint came from (URL, commit, paper...).
         #[arg(long)]
         source: String,
+        /// The list of weights the training was allowed to change (from `places`).
+        /// Needed for trained, and only for that.
+        #[arg(long, value_name = "PLACES")]
+        only: Option<PathBuf>,
     },
     /// Convert a release (or `base`) to GGUF, the format llama.cpp runs.
     Gguf {
@@ -167,9 +185,9 @@ enum Command {
     },
     /// Which words a vector makes more or less likely as the next word.
     ///
-    /// Scores are in standard deviations from the average word. This is exact
-    /// only for what the last layer writes. For early and middle layers it is a
-    /// hint: the layers after them still change the result.
+    /// Scores are in standard deviations from the average word. The vector
+    /// goes straight to the output, as if no layer came after it. That is close to
+    /// the truth for what the last layer writes, and only a hint for earlier ones.
     Lens {
         /// <run>/<name>, <tensor>/col/<number> or <tensor>/row/<number>.
         vector: String,
@@ -192,7 +210,16 @@ enum Command {
     /// Maths answers are checked by math-verify, IFEval answers by Google's own
     /// code. The first line is the one that counts: only what comes after the
     /// thinking. Works for questions from the practice pool and the test sets.
-    Score { run: String },
+    Score {
+        run: String,
+        /// Score it again, also if nothing changed: for when a checker was too slow.
+        #[arg(long)]
+        again: bool,
+        /// Instead, count the first two answers to a question that agree as its
+        /// answer: what asking the same model again is worth (owner only).
+        #[arg(long, conflicts_with = "again")]
+        retry: bool,
+    },
     /// Pick random practice questions and write them to a file for `generate`.
     Pick {
         #[arg(long)]
@@ -203,6 +230,9 @@ enum Command {
         /// Only from this source; without it, from both.
         #[arg(long, value_parser = ["gsm8k", "math"])]
         from: Option<String>,
+        /// Leave out the questions that are in this file. Can be given several times.
+        #[arg(long)]
+        without: Vec<PathBuf>,
         /// edits/<name>.jsonl, a new file.
         #[arg(long)]
         out: String,
@@ -246,6 +276,11 @@ enum Command {
         #[arg(long, default_value_t = 8192)]
         max_tokens: usize,
     },
+    /// Turn a scored run's answers into examples for training (owner only).
+    ///
+    /// Each answer with a loop gives its text up to the loop and the token that
+    /// began it; each right answer is used whole. Prints counts, never the answers.
+    Examples { run: String },
     /// Whether answers can safely be stopped once they repeat themselves (owner only).
     ///
     /// Takes a run without --stop-loops and checks, for each rule, how many of
@@ -366,9 +401,28 @@ impl GenerateArgs {
     }
 }
 
+#[derive(Args)]
+struct TrainArgs {
+    /// A JSON list of trainings: name, places, way, learning_rate, seed, form, groups.
+    list: PathBuf,
+    /// The scored practice run whose answers are trained on.
+    #[arg(long)]
+    examples: String,
+    /// The questions that will choose between the models. It stops if one of them
+    /// would be trained on.
+    #[arg(long, value_name = "PROBLEMS")]
+    not_in: PathBuf,
+    /// Stop each training after this many steps, to try things out.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    limit_steps: Option<u32>,
+    /// Go on with an earlier run. Needs the same list, examples and training program.
+    #[arg(long)]
+    resume: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum JobAction {
-    /// Prepare a run for Kaggle: `job make [--max-minutes M] generate|record <arguments>`.
+    /// Prepare a run for Kaggle: `job make [--max-minutes M] generate|record|train <arguments>`.
     Make {
         /// Stop generating after this many minutes. --resume can finish the rest in another job.
         #[arg(long, default_value_t = 120)]
@@ -381,13 +435,20 @@ enum JobAction {
     /// Ask Kaggle how the job is doing.
     Status { run: String },
     /// Download a finished job's results into its run folder (owner only).
-    Fetch { run: String },
+    Fetch {
+        run: String,
+        /// The job was stopped: keep the answers it has, and go on with --resume.
+        #[arg(long)]
+        unfinished: bool,
+    },
 }
 
 #[derive(Subcommand)]
 enum JobWork {
     Generate(GenerateArgs),
     Record(RecordArgs),
+    /// Train listed weights of the base model (owner only).
+    Train(TrainArgs),
 }
 
 #[derive(Subcommand)]
@@ -436,7 +497,7 @@ impl Command {
         match self {
             Command::Check { edit } | Command::Apply { edit } => vec![edit],
             Command::Build { out: Some(out), .. } => vec![out],
-            Command::Import { folder, .. } => vec![folder],
+            Command::Import { folder, only, .. } => std::iter::once(folder).chain(only).map(PathBuf::as_path).collect(),
             Command::Refcheck { reference, .. } => vec![reference],
             Command::Record(a) | Command::Job { action: JobAction::Make { work: JobWork::Record(a), .. } } => {
                 vec![&a.texts]
@@ -444,8 +505,26 @@ impl Command {
             Command::Generate(a) | Command::Job { action: JobAction::Make { work: JobWork::Generate(a), .. } } => {
                 vec![&a.problems]
             }
+            Command::Job { action: JobAction::Make { work: JobWork::Train(a), .. } } => vec![&a.list],
+            Command::Pick { without, .. } => without.iter().map(PathBuf::as_path).collect(),
             Command::Base { action: BaseAction::Init { dir } } => vec![dir],
             Command::Author { action: AuthorAction::Start { knows: Some(file) } } => vec![file],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Files that the author may only give from its own folder, and what they are for.
+    fn author_inputs(&self) -> Vec<(&Path, author::Input)> {
+        use author::Input;
+        match self {
+            Command::Check { edit } | Command::Apply { edit } => vec![(edit, Input::Edit)],
+            Command::Record(a) | Command::Job { action: JobAction::Make { work: JobWork::Record(a), .. } } => {
+                vec![(&a.texts, Input::Texts)]
+            }
+            Command::Generate(a) | Command::Job { action: JobAction::Make { work: JobWork::Generate(a), .. } } => {
+                vec![(&a.problems, Input::Questions)]
+            }
+            Command::Pick { without, .. } => without.iter().map(|f| (f.as_path(), Input::Questions)).collect(),
             _ => Vec::new(),
         }
     }
@@ -454,7 +533,9 @@ impl Command {
     fn owner_only(&self) -> bool {
         match self {
             Command::Base { action: BaseAction::Init { .. } } | Command::Import { .. } | Command::LoopCheck { .. } => true,
+            Command::Score { retry: true, .. } | Command::Refcheck { .. } | Command::Build { out: Some(_), .. } | Command::Places { .. } => true,
             Command::Author { action } => !matches!(action, AuthorAction::Status),
+            Command::CompareEdits { .. } | Command::Examples { .. } | Command::Job { action: JobAction::Make { work: JobWork::Train(_), .. } } => true,
             Command::Job { action } => matches!(action, JobAction::Push { .. } | JobAction::Fetch { .. }),
             _ => false,
         }
@@ -478,7 +559,9 @@ pub fn run(root: &Path, args: &[String], out: &mut Vec<u8>) -> i32 {
                     inputs.insert(path.display().to_string(), fp);
                 }
             }
-            match guarded(root, cli.command, args, out) {
+            // A crash must end up in the log like any other result.
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| guarded(root, cli.command, args, out)));
+            match done.unwrap_or_else(|_| Err(anyhow::anyhow!("zerograd crashed: this is a bug, tell the owner"))) {
                 Ok(()) => 0,
                 Err(e) => {
                     let _ = writeln!(out, "{e:#}");
@@ -507,6 +590,9 @@ fn guarded(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
     for path in command.paths() {
         author::check_path(root, path)?;
     }
+    for (path, input) in command.author_inputs() {
+        author::check_input(root, path, input)?;
+    }
     execute(root, command, args, out)
 }
 
@@ -524,6 +610,37 @@ fn edit_errors(edit: &Path, errors: &[EditError]) -> anyhow::Error {
 /// The weights of a release, or of `base`.
 fn open_model(ctx: &Context, id: &str) -> anyhow::Result<crate::model::ModelBytes> {
     crate::release::open_parent(ctx, &crate::release::full_id(ctx, id)?)
+}
+
+/// Which model's weights the numbers are from.
+fn print_model(ctx: &Context, id: &str, out: &mut Vec<u8>) -> anyhow::Result<()> {
+    let id = crate::release::full_id(ctx, id)?;
+    writeln!(out, "model: {}", if id == ctx.base.id { "base" } else { id.short() })?;
+    Ok(())
+}
+
+/// The loop rate counts every answer that didn't finish.
+fn note_short(run: &crate::run::RunRecord, out: &mut Vec<u8>) -> anyhow::Result<()> {
+    let window = crate::loops::RULES[crate::loops::CHOSEN].window as u64;
+    if run.settings["n_predict"].as_u64().is_some_and(|n| n <= window) {
+        writeln!(out, "note: with --max-tokens {} no loop can be noticed; the loop rate counts all answers cut at the limit", run.settings["n_predict"])?;
+    }
+    Ok(())
+}
+
+fn print_release(ctx: &Context, r: &crate::release::Release, out: &mut Vec<u8>) -> anyhow::Result<()> {
+    writeln!(out, "release: {}", r.id.short())?;
+    writeln!(out, "label:   {:?}", r.label)?;
+    writeln!(out, "changed weights: {}", r.changed_weights)?;
+    if r.changed_weights == 0 {
+        writeln!(out, "warning: this changes nothing")?;
+    }
+    let history = crate::release::history(ctx, &r.id)?;
+    if history.len() > 1 {
+        let labels: Vec<String> = history.iter().map(|r| format!("{:?}", r.label)).collect();
+        writeln!(out, "against the base: {} changed weights, in {} steps: {}", crate::release::net_changed(ctx, &r.id)?, history.len(), labels.join(", "))?;
+    }
+    Ok(())
 }
 
 fn find_tensor<'a>(ctx: &'a Context, name: &str) -> anyhow::Result<&'a crate::model::TensorEntry> {
@@ -552,7 +669,11 @@ fn refuse_sealed_numbers(ctx: &Context, run: &str) -> anyhow::Result<()> {
 fn print_labels(r: &crate::record::Recording, a: &str, b: &str, out: &mut Vec<u8>) -> anyhow::Result<()> {
     for (name, label) in [("A", a), ("B", b)] {
         let texts = r.texts(label).map_or("-".into(), |n| n.to_string());
-        writeln!(out, "{name}: {label}, {} positions, {texts} texts", r.count(label)?)?;
+        write!(out, "{name}: {label}, {} positions, {texts} texts", r.count(label)?)?;
+        if let Some((longest, place)) = r.spread(label) {
+            write!(out, "; average position {place:.0}, longest text {:.0} %", 100.0 * longest)?;
+        }
+        writeln!(out)?;
     }
     Ok(())
 }
@@ -590,7 +711,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             let c = crate::edit::check(&root.join(&edit), &ctx).map_err(|errs| edit_errors(&edit, &errs))?;
             // Compute the patch without saving anything, to report the real change count.
             let parent = crate::release::open_parent(&ctx, &c.parent_id)?;
-            let patch = crate::edit::compute_patch(&c, &parent, &ctx.inventory)
+            let (patch, effects) = crate::edit::patch_and_effects(&c, &parent, &ctx.inventory)
                 .map_err(|errs| edit_errors(&edit, &errs))?;
             writeln!(out, "ok: {}", edit.display())?;
             writeln!(out, "parent:           {}", c.parent_id)?;
@@ -598,13 +719,27 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             writeln!(out, "statements:       {}", c.file.statements.len())?;
             writeln!(out, "targeted weights: {}", c.targeted_weights)?;
             writeln!(out, "changed weights:  {}", patch.changed_weights())?;
+            // Long lists only show the statements that did nothing.
+            let some = effects.len() > 40;
+            for e in effects.iter().filter(|e| !some || e.changed == 0) {
+                writeln!(out, "line {}: changes {} of {} weights", e.line, e.changed, e.targeted)?;
+            }
+            if some {
+                let working = effects.iter().filter(|e| e.changed > 0).count();
+                writeln!(out, "the other {working} statements each change something")?;
+            }
+            if patch.changed_weights() == 0 {
+                writeln!(out, "warning: this edit changes nothing")?;
+            }
         }
         Command::Apply { edit } => {
             let ctx = Context::open(root)?;
             let r = crate::release::apply_edit(&ctx, &root.join(&edit)).map_err(|errs| edit_errors(&edit, &errs))?;
-            writeln!(out, "release: {}", r.id.short())?;
-            writeln!(out, "label:   {:?}", r.label)?;
-            writeln!(out, "changed weights: {}", r.changed_weights)?;
+            print_release(&ctx, &r, out)?;
+            if r.edit.as_ref() != Some(&Fingerprint::of_file(&root.join(&edit))?) {
+                let what = if r.edit.is_some() { "an earlier edit" } else { "an import" };
+                writeln!(out, "note: {what} already gave exactly these weights, so that release is kept, with its label and text, not this file's")?;
+            }
             writeln!(out, "built:   {}", ctx.built_dir().join(r.id.short()).display())?;
         }
         Command::Build { id, out: folder } => {
@@ -618,13 +753,85 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             crate::release::verify_release(&ctx, &id)?;
             writeln!(out, "ok")?;
         }
-        Command::Import { folder, label, source } => {
+        Command::CompareEdits { a, b } => {
+            use crate::analysis::{Table, edits};
+            let ctx = Context::open(root)?;
+            let (a, b) = (crate::release::full_id(&ctx, &a)?, crate::release::full_id(&ctx, &b)?);
+            let c = edits::compare_edits(&ctx, &a, &b)?;
+            writeln!(out, "A: {}, {} weights changed", a.short(), c.rows.iter().map(|r| r.a.weights).sum::<usize>())?;
+            writeln!(out, "B: {}, {} weights changed", b.short(), c.rows.iter().map(|r| r.b.weights).sum::<usize>())?;
+            writeln!(out, "in both: {}\n", c.rows.iter().map(|r| r.both).sum::<usize>())?;
+            let number = |x: Option<f64>| x.filter(|x| x.is_finite()).map_or("-".to_string(), |x| format!("{x:.3}"));
+            let size = |c: &edits::Change| number((c.weights > 0).then_some(c.size));
+            let mut table = Table::new(&["tensor", "weights A", "weights B", "in both", "size A", "size B", "cosine"]);
+            for r in &c.rows {
+                let counts = [r.a.weights, r.b.weights, r.both].map(|n| n.to_string());
+                let rest = [size(&r.a), size(&r.b), number(r.cosine)];
+                table.row([r.tensor.clone()].into_iter().chain(counts).chain(rest).collect());
+            }
+            table.print(out)?;
+            writeln!(out, "\ncosine of all changes together: {}", number(c.cosine))?;
+            writeln!(out, "size: length of the change, as a share of the length of the same weights in the base")?;
+            for (name, mine, other, others) in [("A", &c.a, "B", &c.b), ("B", &c.b, "A", &c.a)] {
+                writeln!(out, "\nmain direction of each change in {name}, and the closest one in {other}:")?;
+                let closest = format!("closest in {other}");
+                let mut table = Table::new(&["tensor", "share", &closest, "cosine"]);
+                for d in mine {
+                    let near = edits::closest(d, others);
+                    let tensor = near.map_or("-", |n| n.0).to_string();
+                    table.row(vec![d.tensor.clone(), number(Some(d.share)), tensor, number(near.map(|n| n.1))]);
+                }
+                table.print(out)?;
+            }
+            writeln!(out, "share: how much of the change lies along that one direction (1: all of it)")?;
+            writeln!(out, "Two unrelated directions of 1,024 numbers have a cosine of about 0.03, without its sign.")?;
+        }
+        Command::Places { id, random, whole_columns } => {
+            let ctx = Context::open(root)?;
+            let id = crate::release::full_id(&ctx, &id)?;
+            let mut places = crate::places::Places::of_release(&ctx, &id)?;
+            let mut name = id.short().to_string();
+            if whole_columns {
+                places = places.whole_columns(&ctx)?;
+                name += "-columns";
+            }
+            if let Some(seed) = random {
+                places = places.random(&ctx, seed)?;
+                name += &format!("-random-{seed}");
+            }
+            let file = root.join("training").join("places").join(name + ".safetensors");
+            std::fs::create_dir_all(file.parent().unwrap())?;
+            let fingerprint = places.save(&file)?;
+            writeln!(out, "places:  {}", file.display())?;
+            writeln!(out, "weights: {} in {} tensors", places.count(), places.tensors.len())?;
+            writeln!(out, "{fingerprint}")?;
+        }
+        Command::Import { folder, label, source, only } => {
             let ctx = Context::open(root)?;
             let label = if label == "trained" { crate::edit::Label::Trained } else { crate::edit::Label::External };
-            let r = crate::import::import_checkpoint(&ctx, &root.join(folder), label, &source)?;
-            writeln!(out, "release: {}", r.id.short())?;
-            writeln!(out, "label:   {:?}", r.label)?;
-            writeln!(out, "changed weights: {}", r.changed_weights)?;
+            let from = root.join(&folder);
+            let only = only.map(|file| root.join(file));
+            let r = match &only {
+                Some(only) => {
+                    ensure!(label == crate::edit::Label::Trained, "--only is for trained models");
+                    crate::import::import_trained(&ctx, &from, only, &source)?
+                }
+                None => crate::import::import_checkpoint(&ctx, &from, label, &source)?,
+            };
+            print_release(&ctx, &r, out)?;
+            if r.label != label || r.source.as_ref() != Some(&source) {
+                writeln!(out, "note: these weights were already here, so the old label and source are kept: {:?}, {}", r.label, r.source.as_deref().unwrap_or("an edit"))?;
+            }
+            if let Some(only) = &only
+                && r.places != Some(Fingerprint::of_file(only)?)
+            {
+                writeln!(out, "note: these weights were already here, so this list of places isn't in the record")?;
+            }
+            if from.is_dir() {
+                for line in crate::import::other_files(&ctx, &from)? {
+                    writeln!(out, "not imported: {line}")?;
+                }
+            }
             writeln!(out, "built:   {}", ctx.built_dir().join(r.id.short()).display())?;
         }
         Command::Gguf { id, format } => {
@@ -652,7 +859,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
         #[cfg(feature = "engine")]
         Command::Record(a) => {
             let ctx = Context::open(root)?;
-            let r = crate::record::record(&ctx, &a.id, &a.options(root)?, &mut |n| author::reserve(root, 0, n, args))?;
+            let r = crate::record::record(&ctx, &a.id, &a.options(root)?, &mut |run, n| author::reserve(root, run, 0, n, args))?;
             writeln!(out, "run:    {}", r.run.id)?;
             writeln!(out, "texts:  {}", r.texts)?;
             writeln!(out, "tokens: {}", r.tokens)?;
@@ -664,7 +871,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             use crate::generate::Stop;
             let ctx = Context::open(root)?;
             let (run, o) =
-                crate::generate::generate(&ctx, &a.id, &a.options(root), &mut |n| author::reserve(root, n, 0, args))?;
+                crate::generate::generate(&ctx, &a.id, &a.options(root), &mut |run, n| author::reserve(root, run, n, 0, args))?;
             let count = |stop: Stop| o.answers.iter().filter(|a| a.stop == stop).count();
             let tokens: usize = o.answers.iter().map(|a| a.tokens.len()).sum();
             writeln!(out, "run:            {}", run.id)?;
@@ -696,6 +903,9 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 table.row(vec![l.to_string(), format!("{:.3}", d.size), vs_spread, halves]);
             }
             table.print(out)?;
+            if diffs.iter().any(|d| d.halves.is_none()) {
+                writeln!(out, "halves: - means that all texts of a label are in one half, for example because they answer one question")?;
+            }
             if let ([layer], [d]) = (&layers[..], &diffs[..]) {
                 if d.size == 0.0 {
                     bail!("there is no difference between {a} and {b} here, so nothing was saved");
@@ -703,13 +913,14 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 let name = mean_diff::file_name(&a, &b, at, *layer);
                 let fingerprint = crate::measured::save_or_same(&ctx.runs_dir(), &run, &name, &d.vector)?;
                 writeln!(out, "saved; to use it in an edit:")?;
-                writeln!(out, "vector {} = measured \"{run}/{name}\" {fingerprint}", mean_diff::edit_name(&a, &b))?;
+                writeln!(out, "vector {} = measured \"{run}/{name}\" {fingerprint}", mean_diff::edit_name(&a, &b, at, *layer))?;
             }
         }
         Command::Similar { v1, v2, model } => {
             use crate::vector::{cosine, VectorRef};
             let (v1, v2) = (VectorRef::parse(&v1)?, VectorRef::parse(&v2)?);
             let ctx = Context::open(root)?;
+            print_model(&ctx, &model, out)?;
             let model = open_model(&ctx, &model)?;
             let (v1, v2) = (v1.load(&ctx, &model)?, v2.load(&ctx, &model)?);
             writeln!(out, "cosine: {:.4}", cosine(&v1, &v2)?)?;
@@ -759,6 +970,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             let vector = crate::vector::VectorRef::parse(&vector)?;
             let ctx = Context::open(root)?;
             let e = find_tensor(&ctx, &tensor)?;
+            print_model(&ctx, &model, out)?;
             let model = open_model(&ctx, &model)?;
             let v = vector.load(&ctx, &model)?;
             let found = weights::align(&model, e, &v, rows)?;
@@ -767,7 +979,11 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 table.row(vec![i.to_string(), format!("{cosine:.4}"), format!("{length:.4}")]);
             }
             table.print(out)?;
-            writeln!(out, "of {}; by chance, one is about {:.4} either way", found.len(), 1.0 / (v.len() as f64).sqrt())?;
+            writeln!(out, "of {}; by chance, one is about {:.4} either way, and the best of them about {:.4}",
+                found.len(),
+                1.0 / (v.len() as f64).sqrt(),
+                weights::best_by_chance(found.len(), v.len())
+            )?;
         }
         Command::Contrib { run, vector, a, b, layer, top } => {
             use crate::analysis::{weights, Table};
@@ -791,6 +1007,9 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             };
             let c = weights::contrib(&r, &model, &ctx.inventory, &v, &a, &b, layer)?;
             print_labels(&r, &a, &b, out)?;
+            if c.error.is_none() {
+                writeln!(out, "not checked against the MLP's output: mlp_out wasn't recorded at layer {layer}")?;
+            }
             let [total_a, total_b] = c.total;
             let total = total_a - total_b;
             writeln!(out, "all neurons of layer {layer}: A {total_a:.4}, B {total_b:.4}, A - B {total:.4}")?;
@@ -810,6 +1029,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             use crate::analysis::{lens, Table};
             let vector = crate::vector::VectorRef::parse(&vector)?;
             let ctx = Context::open(root)?;
+            print_model(&ctx, &model, out)?;
             let model = open_model(&ctx, &model)?;
             let scores = lens::scores(&model, &ctx.inventory, &vector.load(&ctx, &model)?)?;
             // Edits can't change the vocabulary, so the base's is right for every model.
@@ -841,6 +1061,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             }
             writeln!(out, "{} problems, {} answers each run", c.problems, c.answers)?;
             let mut table = Table::new(&["loop rate", "", "95 % interval"]);
+            note_short(&c.a.run, out)?;
             for (name, e) in [("A", c.a.rate), ("B", c.b.rate), ("B - A", c.difference)] {
                 table.row(estimate(name, e));
             }
@@ -855,6 +1076,11 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 }
                 None => writeln!(out, "for accuracy, first run `zerograd score` on both")?,
             }
+            for (name, notes) in ["A", "B"].iter().zip(&c.notes) {
+                for note in notes.lines() {
+                    writeln!(out, "{name}: {note}")?;
+                }
+            }
             for (name, side) in [("A", &c.a), ("B", &c.b)] {
                 let length = side.finished_length.map_or(String::new(), |l| format!(", {l:.0} tokens on average"));
                 writeln!(out, "finished answers of {name}: {}{length}", side.finished)?;
@@ -866,12 +1092,24 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 }
             }
         }
-        Command::Score { run } => {
+        Command::Score { run, retry: true, .. } => {
+            use crate::analysis::{compare::average, Table};
+            let ctx = Context::open(root)?;
+            refuse_sealed_numbers(&ctx, &run)?;
+            let s = crate::score::retry(&ctx, &run)?;
+            let mut table = Table::new(&["", "", "95 % interval"]);
+            for v in s.variants() {
+                table.row(estimate(v, average(&s.rates(v)?)));
+            }
+            table.print(out)?;
+            writeln!(out, "{}", s.notes)?;
+        }
+        Command::Score { run, again, .. } => {
             use crate::analysis::compare::{average, loop_rates};
             use crate::analysis::Table;
             let ctx = Context::open(root)?;
             refuse_sealed_numbers(&ctx, &run)?;
-            let s = crate::score::score(&ctx, &run)?;
+            let s = crate::score::score(&ctx, &run, again)?;
             let loops = loop_rates(&s.answers);
             writeln!(out, "{} problems, {} answers", loops.len(), s.answers.len())?;
             let mut rows = Vec::new();
@@ -879,6 +1117,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 rows.push((v, average(&s.scores.rates(v)?), s.published.map(|p| p.accuracy)));
             }
             rows.push(("loop rate", average(&loops), s.published.and_then(|p| p.limit)));
+            note_short(&crate::run::load(&ctx, &run)?.0, out)?;
             let mut headers = vec!["", "", "95 % interval"];
             if s.published.is_some() {
                 headers.extend(["MIT", "inside"]);
@@ -894,16 +1133,16 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 table.row(row);
             }
             table.print(out)?;
-            if !s.notes.is_empty() {
-                writeln!(out, "{}", s.notes)?;
+            if !s.scores.notes.is_empty() {
+                writeln!(out, "{}", s.scores.notes)?;
             }
         }
-        Command::Pick { count, seed, from, out: file } => {
+        Command::Pick { count, seed, from, without, out: file } => {
             let name = file.strip_prefix("edits/").and_then(|f| f.strip_suffix(".jsonl"));
             ensure!(name.is_some_and(crate::measured::valid_part), "--out must be edits/<name>.jsonl");
             let path = root.join(&file);
             ensure!(!path.exists(), "{file} already exists");
-            let questions = crate::data::pick(root, count, seed, from.as_deref())?;
+            let questions = crate::data::pick(root, count, seed, from.as_deref(), &without)?;
             std::fs::create_dir_all(root.join("edits"))?;
             std::fs::write(path, questions)?;
             writeln!(out, "{count} questions in {file}")?;
@@ -965,6 +1204,24 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             if l.left_out > 0 {
                 writeln!(out, "left out: {} (empty, or with a token whose id is unknown)", l.left_out)?;
             }
+            for (n, what) in [
+                (l.missing, "answers are missing: the run isn't finished"),
+                (l.cut, "answers without a loop were cut at --max-tokens"),
+                (l.late_loops, "answers loop only after --max-tokens, so they have `before_loop` but no `loop`"),
+            ] {
+                if n > 0 {
+                    writeln!(out, "note: {n} {what}")?;
+                }
+            }
+        }
+        Command::Examples { run } => {
+            let e = crate::answers::examples(&Context::open(root)?, &run)?;
+            writeln!(out, "examples: {} in runs/{run}/examples.jsonl", e.loops + e.right)?;
+            writeln!(out, "loop starts: {}", e.loops)?;
+            writeln!(out, "right answers: {}", e.right)?;
+            writeln!(out, "left out: {} finished, but wrong", e.wrong)?;
+            writeln!(out, "left out: {} not finished, without a loop", e.unfinished)?;
+            writeln!(out, "left out: {} with a token whose id is unknown", e.unknown)?;
         }
         Command::LoopCheck { run } => {
             use crate::analysis::compare::{read_answers, Answers};
@@ -1007,9 +1264,14 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 JobWork::Record(a) => {
                     (a.id.clone(), Work::Record { options: a.options(root)?, layers: a.layers, points: a.points })
                 }
+                JobWork::Train(a) => {
+                    let list = root.join(&a.list);
+                    let options = crate::train::Options { list, not_in: root.join(&a.not_in), examples: a.examples, limit_steps: a.limit_steps, resume: a.resume };
+                    ("base".to_string(), Work::Train(options))
+                }
             };
-            let spec = crate::job::make(&ctx, &id, work, max_minutes, &mut |answers, texts| {
-                author::reserve(root, answers, texts, args)
+            let spec = crate::job::make(&ctx, &id, work, max_minutes, &mut |run, answers, texts| {
+                author::reserve(root, run, answers, texts, args)
             })?;
             writeln!(out, "run:  {}", spec.run_id)?;
             writeln!(out, "send: zerograd job push {}", spec.run_id)?;
@@ -1020,8 +1282,8 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
         Command::Job { action: JobAction::Status { run } } => {
             writeln!(out, "{}", crate::job::status(&Context::open(root)?, &run)?)?;
         }
-        Command::Job { action: JobAction::Fetch { run } } => {
-            write!(out, "{}", crate::job::fetch(&Context::open(root)?, &run)?)?;
+        Command::Job { action: JobAction::Fetch { run, unfinished } } => {
+            write!(out, "{}", crate::job::fetch(&Context::open(root)?, &run, unfinished)?)?;
         }
         Command::Run { action: RunAction::Show { id } } => {
             let ctx = Context::open(root)?;
@@ -1057,7 +1319,13 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
         Command::Release { action: ReleaseAction::Show { id } } => {
             let ctx = Context::open(root)?;
             let (r, _) = crate::release::load_release(&ctx, &id)?;
-            writeln!(out, "{}", serde_json::to_string_pretty(&r)?)?;
+            let mut shown = serde_json::to_value(&r)?;
+            if let [first, .., last] = r.exposure[..]
+                && last - first + 1 == r.exposure.len() as u64
+            {
+                shown["exposure"] = format!("{first} to {last}").into();
+            }
+            writeln!(out, "{}", serde_json::to_string_pretty(&shown)?)?;
         }
     }
     Ok(())
