@@ -65,3 +65,5 @@ Before changing any weights, we test the original Qwen3.5-0.8B the way MIT did. 
 - **Early stopping explains half of it at most.** In the early-stop check, none of 170 stopped GSM8K answers would have finished. So the true share is probably below 1.8 %, which is worth at most 1.5 points here.
 
 **Possible causes, not tested.** MIT doesn't say how it words the questions. We add the line that Qwen recommends for maths. And our presence penalty also counts the words of the question, while some other programs count only the answer. Both were written down in the plan before the first result.
+
+**Decision (the owner, 2026-12-24):** we accept this difference and go on. The original, our edit and MIT's edited model are all tested here with the same settings, so comparing them stays fair. We can't say that we reproduced MIT's GSM8K number, and the write-up says so. The settings and the scoring stay as they are: `final` for maths, strict after the thinking for IFEval. If MIT's edited model also scores lower here than in MIT's post, we test the two possible causes.

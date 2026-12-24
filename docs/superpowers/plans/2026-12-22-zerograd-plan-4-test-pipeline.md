@@ -308,7 +308,7 @@ Decisions:
 - [x] **Step 1: Ask the owner, with the new estimate.** If it is above 25 GPU hours, offer the choice between spreading it over two weeks and taking fewer samples.
 - [x] **Step 2: Run** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as separate jobs, F32, 24 parallel, 32,768 tokens, with the early-stop decision of Task 6. Outside author mode, so no practice runs are used.
 - [x] **Step 3:** `score` each run. Compare with MIT's four numbers by the rule fixed above.
-- [ ] **Step 4:** If they match, the variant is fixed for all later tests. If not, look for the reason in this order, on practice questions only: the added line in the question, the presence penalty (llama.cpp also counts the question's tokens, while vLLM and OpenAI-style servers count only generated ones; noticed on 2026-12-22, before any result), the sampler order, the chat template. Any new full test needs the owner's decision.
+- [x] **Step 4** (GSM8K didn't match; the owner accepted the documented difference on 2026-12-24)**:** If they match, the variant is fixed for all later tests. If not, look for the reason in this order, on practice questions only: the added line in the question, the presence penalty (llama.cpp also counts the question's tokens, while vLLM and OpenAI-style servers count only generated ones; noticed on 2026-12-22, before any result), the sampler order, the chat template. Any new full test needs the owner's decision.
 - [x] **Step 5:** Write down all variants with intervals, loop rates, GPU hours and the decision. Totals only.
 - [ ] **Commit** (owner): `measure the original model on all three benchmarks and compare with MIT`
 
