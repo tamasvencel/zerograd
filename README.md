@@ -100,7 +100,7 @@ target\engine\release\zerograd.exe gguf base --format f32
 target\engine\release\zerograd.exe generate base --problems questions.jsonl --max-tokens 500
 ```
 
-A laptop writes about 10 tokens per second, so large runs go to Kaggle's free GPUs with `zerograd job`. That needs a Kaggle token in a file named `.env`: `KAGGLE_API_TOKEN=<your token>`.
+A laptop's processor writes about 10 to 30 tokens per second. With an NVIDIA GPU of 8 GB it is about 390: `python tools/get_llama_server.py --gpu`, then `generate` with `--gpus 0 --parallel 8`. Large runs go to Kaggle's free GPUs with `zerograd job`. That needs a Kaggle token in a file named `.env`: `KAGGLE_API_TOKEN=<your token>`.
 
 </details>
 

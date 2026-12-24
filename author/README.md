@@ -20,6 +20,8 @@ In these sessions Claude can run `zerograd` and write files in `edits/`, and not
 
    It uses Opus 5.6 at max effort, which costs a lot of usage. Check `/usage` first.
 
+Type `Start the session.` as the first message, and later only things that aren't hints. The owner's messages go into `edits/notes.md`.
+
 Claude starts by running `zerograd brief` and reading `edits/notes.md`, its own notes from the last session. It remembers nothing else.
 
 ## One round
@@ -45,13 +47,15 @@ Then the next round starts with the edited model and the same questions.
 
 The author can only look into runs it made itself in author mode: their answers, recordings and vectors. Of your runs it sees the totals, and of runs on test questions nothing. The files it hands to a command must be its own too: `edits/<name>.zg`, `edits/<name>.jsonl`, or the texts that `label` made.
 
+**On the laptop's GPU,** `generate` with `--gpus 0 --parallel 8` writes about 390 tokens per second (measured 2026-12-24 on an RTX 5050 with 8 GB), so 256 questions of the original model take about 1.5 hours, without a weekly limit. More than 8 at once can fill its memory and get much slower. `record` still runs on the processor. Compare only runs from the same kind of machine: rounding differs a little.
+
 For a run on the laptop, set `--max-minutes` below the shell tool's time limit, so that `generate` ends by itself instead of being stopped. Then go on with `--resume`.
 
 If a run didn't finish everything, going on with `--resume` costs no practice runs. If you give practice runs back with `zerograd author refund`, the author can no longer read that run.
 
 ## End
 
-1. Check that Claude has updated `edits/notes.md`, then leave the session with `/exit`.
+1. Check that Claude has updated `edits/notes.md`, then close the session: press `Ctrl+C` twice. (`/exit` and other slash commands are off.) If it says that something is still running, choose "Exit and stop tasks". Don't continue it with `claude --resume`: that would open it without the locks.
 2. Turn author mode off, and confirm by typing `stop`:
 
        zerograd author stop

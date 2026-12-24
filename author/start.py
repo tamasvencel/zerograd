@@ -90,6 +90,9 @@ def main() -> None:
         "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
         "CLAUDE_CODE_USE_POWERSHELL_TOOL": "0",
     }
+    fast = PROJECT / "third_party/llama-server-cuda/llama-server.exe"  # see tools/get_llama_server.py
+    if fast.is_file():
+        env["ZEROGRAD_LLAMA_SERVER"] = fast.as_posix()
     command = [
         str(find_claude()), "--restricted", "--settings", str(HERE / "settings.json"),
         "--tools", "Bash,Read,Edit,Write,Glob,Grep", "--permission-mode", "dontAsk",

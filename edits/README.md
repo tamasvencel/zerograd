@@ -54,3 +54,10 @@ v̂ is v scaled to length 1. With `remove`, strength 1.0 takes the direction out
 - Weights are stored as BF16, with 2 to 3 significant digits. Very small changes can round away; `check` prints how many weights each statement really changes, compared with just before it; with more than 40 statements it lists only those that change nothing.
 
 `zerograd inventory --filter layers.15` lists the tensors of a layer with their shapes and what they do. Those marked `edit` can be changed. Layers 3, 7, 11, 15, 19 and 23 have attention (`self_attn`), the others a Gated DeltaNet block (`linear_attn`).
+
+## Speed
+
+- `zerograd generate … --gpus 0 --parallel 8` uses this computer's GPU: about 390 tokens per second. Without `--gpus 0` it was about 25. Don't use more than 8 at once, because the memory is full then. A run that was started without it can go on with it.
+- `record` runs on the processor: about 10 tokens per second with all layers and points.
+- Both GPUs on Kaggle together write about 600 tokens per second, but the owner has to send the job, and the hours are limited each week.
+- Compare only runs that were made on the same kind of machine.
