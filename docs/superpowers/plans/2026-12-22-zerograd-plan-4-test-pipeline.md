@@ -305,11 +305,11 @@ Decisions:
 **Files:**
 - Create: `docs/results/m4-original-model.md`
 
-- [ ] **Step 1: Ask the owner, with the new estimate.** If it is above 25 GPU hours, offer the choice between spreading it over two weeks and taking fewer samples.
-- [ ] **Step 2: Run** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as separate jobs, F32, 24 parallel, 32,768 tokens, with the early-stop decision of Task 6. Outside author mode, so no practice runs are used.
-- [ ] **Step 3:** `score` each run. Compare with MIT's four numbers by the rule fixed above.
+- [x] **Step 1: Ask the owner, with the new estimate.** If it is above 25 GPU hours, offer the choice between spreading it over two weeks and taking fewer samples.
+- [x] **Step 2: Run** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as separate jobs, F32, 24 parallel, 32,768 tokens, with the early-stop decision of Task 6. Outside author mode, so no practice runs are used.
+- [x] **Step 3:** `score` each run. Compare with MIT's four numbers by the rule fixed above.
 - [ ] **Step 4:** If they match, the variant is fixed for all later tests. If not, look for the reason in this order, on practice questions only: the added line in the question, the presence penalty (llama.cpp also counts the question's tokens, while vLLM and OpenAI-style servers count only generated ones; noticed on 2026-12-22, before any result), the sampler order, the chat template. Any new full test needs the owner's decision.
-- [ ] **Step 5:** Write down all variants with intervals, loop rates, GPU hours and the decision. Totals only.
+- [x] **Step 5:** Write down all variants with intervals, loop rates, GPU hours and the decision. Totals only.
 - [ ] **Commit** (owner): `measure the original model on all three benchmarks and compare with MIT`
 
 ---
@@ -319,7 +319,7 @@ Decisions:
 **Files:**
 - Modify: `author/README.md`, `author/start.py` (`RULES`), `author/PRIOR.md`, `author/test_guard.py`, the example in `src/edit/parse.rs` (`claude-opus-5-6`)
 
-- [ ] **Step 1:** Add to `PRIOR.md` what the author may know from this plan: the outcome of the early-stop check and the original model's totals. No other results.
+- [x] **Step 1:** Add to `PRIOR.md` what the author may know from this plan: the outcome of the early-stop check and the original model's totals. No other results.
 - [x] **Step 2:** Describe one full round in `author/README.md`: `pick`, `job make generate`, (owner) `job push` and `fetch`, `score`, `answers`, `label`, `job make record`, analysis, edit, `apply`, and again. State its price: about how many GPU hours one practice run takes, from the measured speed.
 - [x] **Step 3:** Add the new commands to `test_guard.py`, and run it.
 - [x] **Step 4: Rehearse** that round in a scratch copy in author mode, with 8 questions on the laptop and a short token limit. Expected: everything is logged, the practice count is right, and nothing sealed can be shown.

@@ -30,7 +30,7 @@ Commands marked *owner* only work with author mode off, so they come after the s
 |---|---|---|
 | Pick practice questions | `zerograd pick --count 256 --seed 1 --out edits/set1.jsonl` | 0 |
 | Prepare a job that answers them | `zerograd job make generate <model> --problems edits/set1.jsonl --parallel 24 --stop-loops` | 1 per 512 answers |
-| *Owner:* send it, and later get the results | `zerograd job push <run>`, `zerograd job fetch <run>` | 0 |
+| *Owner:* send it, later get the results, and score them once | `zerograd job push <run>`, `zerograd job fetch <run>`, `zerograd score <run>` | 0 |
 | How many are right, how many loop | `zerograd score <run>`, `zerograd compare <run A> <run B>` | 0 |
 | Read some answers | `zerograd answers <run>`, `zerograd answers <run> <id>` | 0 |
 | Mark where loops begin | `zerograd label <run>` | 0 |
@@ -41,7 +41,13 @@ Commands marked *owner* only work with author mode off, so they come after the s
 
 Then the next round starts with the edited model and the same questions.
 
-The author can only read answers of runs it made itself in author mode. Of your runs it sees the totals, and of runs on test questions nothing.
+**What a round costs.** The two GPUs together write about 2 million tokens per hour, and an answer of the original model takes about 8,000 with early stopping. So 256 questions take about 1 GPU hour, and 512 about 2. An edited model that loops less takes less time. Kaggle gives 30 GPU hours a week.
+
+The author can only look into runs it made itself in author mode: their answers, recordings and vectors. Of your runs it sees the totals, and of runs on test questions nothing. The files it hands to a command must be its own too: `edits/<name>.zg`, `edits/<name>.jsonl`, or the texts that `label` made.
+
+For a run on the laptop, set `--max-minutes` below the shell tool's time limit, so that `generate` ends by itself instead of being stopped. Then go on with `--resume`.
+
+If a run didn't finish everything, going on with `--resume` costs no practice runs. If you give practice runs back with `zerograd author refund`, the author can no longer read that run.
 
 ## End
 
@@ -52,7 +58,7 @@ The author can only read answers of runs it made itself in author mode. Of your 
 
 3. Commit `edits/`, `releases/`, `runs/` and `logs/`.
 
-If Claude prepared a Kaggle job, send it now: `zerograd job push <run-id>`, later `zerograd job fetch <run-id>`. Both only work with author mode off.
+If Claude prepared a Kaggle job, send it now: `zerograd job push <run-id>`, later `zerograd job fetch <run-id>`. Both only work with author mode off. If Kaggle stopped the job, `zerograd job fetch <run-id> --unfinished` keeps the answers it has.
 
 ## Files
 

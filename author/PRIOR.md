@@ -23,6 +23,9 @@ This text is the first entry of the exposure log. The author is Claude (Opus 5.6
 - The model is Qwen3.5-0.8B: 24 layers, 1,024 numbers per token between layers, 3,584 neurons per MLP.
 - The goal of phase 1 is the same as MIT's: fewer answers that loop until the token limit, by changing weights by hand, without training or gradients.
 - Answers are stopped early once 90 % of their last 2,048 tokens repeat 16-token sequences from earlier in the answer. This was checked on 400 practice questions with the original model (2026-12-23): 350 answers were flagged as loops, none of them finished by itself, and 40 of the 400 finished.
+- We tested the original model on all three benchmarks (2026-12-23). MATH-500: 7.3 % right (95 % interval 5.7 to 9.0), 92.7 % loop or reach the token limit. IFEval: 21.1 % right (18.3 to 23.8), 75.3 % loop or reach the limit. These two agree with MIT's numbers. In maths, only the text after the thinking counts for scoring.
+- GSM8K (2026-12-24): 10.9 % right (9.6 to 12.3), 88.9 % loop or reach the limit. This is below MIT's 13.8 %, and the cause isn't known. Almost all finished answers are right.
+- With made-up answers we simulated how small an improvement can be noticed 8 times out of 10: about 7 points with 256 practice questions, 5 points with 512. The best of 20 useless edits looks about 3 points better on 256 questions.
 - The author has not seen MIT's edited weights or their logs, and must not look at them before our own edit is frozen.
 
 ## From the author's own training
