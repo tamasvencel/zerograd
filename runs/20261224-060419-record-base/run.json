@@ -1,0 +1,26 @@
+{
+  "id": "20261224-060419-record-base",
+  "kind": "record",
+  "release": "sha256:4a3c1efa6507765793f036924f8d001c4f8f77720ee112fe41d961f5ebe0abb4",
+  "llama_cpp": "1c2adc75f619d05efc5d49ce08eaaa96272ebfa2",
+  "format": "f32",
+  "settings": {
+    "layers": [
+      0
+    ],
+    "points": [
+      "residual"
+    ],
+    "sample": 256,
+    "seed": 1,
+    "texts": 1
+  },
+  "inputs": {
+    "texts": "sha256:1b74ae5638abb3f0378a94afc59fcb6a0625e84683a73e227a4e633f24bd4e20"
+  },
+  "outputs": {
+    "record.safetensors": "sha256:019ef58026ecaf0f6a182775022670ccf86cd60c57d9b5166f72266458996b33"
+  },
+  "started": "2026-12-24T06:04:19Z",
+  "finished": "2026-12-24T06:04:21Z"
+}
