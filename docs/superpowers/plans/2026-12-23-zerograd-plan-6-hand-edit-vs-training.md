@@ -5,8 +5,8 @@
 > | Question | If the answer changes the plan |
 > |---|---|
 > | 1. Is this the first step after phase 1? | If another direction comes first, this plan waits, and Task 1 is repeated when it starts, because library versions will have moved. |
-> | 2. Is *Other weights* worth its share? | If not, its lines in Tasks 2, 5 and 6 go, which saves about 20 to 32 GPU hours. Then we can't say whether *where* we edit matters. |
-> | 3. Are two to four weeks of quota acceptable? | This plan needs 76 to 118 hours, so three to four weeks. If that is too much, use the savings listed under "Cost", in that order. |
+> | 2. Is *Other weights* worth its share? | If not, its lines in Tasks 2, 5 and 6 go, which saves about 22 to 34 GPU hours. Then we can't say whether *where* we edit matters. |
+> | 3. Are two to four weeks of quota acceptable? | This plan needs 82 to 124 hours, so three to a little over four weeks. If that is too much, use the savings listed under "Cost", in that order. |
 
 > **For agentic workers:** Use superpowers:executing-plans. Never run git; the owner handles all git operations. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -33,17 +33,17 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 |---|---|---|
 | 1. Trial | | 1 |
 | 2. Answers to train on | 1,024 × 8,350 = 8.6 M tokens | 4 |
-| 3. *Same weights*: 8 settings, then 3 seeds | training 4 × 1.1 + 4 × 0.3 + 2 × 1.1 = 7.8; answers 8 × (0.6 to 1.0) + 3 × (1.2 to 2.0) = 8.4 to 14 | 16 to 22 |
-| 4. *Same direction* and *Other weights*: 4 settings, then 3 seeds, each | training 6 × 1.1 = 6.6; answers 4 × (0.6 to 1.0) + 3 × (1.2 to 2.0) = 6 to 10; times 2 | 25 to 33 |
+| 3. *Same weights*: 8 settings, then 3 seeds | training 4 × 1.4 + 4 × 0.4 + 2 × 1.4 = 10; answers 8 × (0.6 to 1.0) + 3 × (1.2 to 2.0) = 8.4 to 14 | 18 to 24 |
+| 4. *Same direction* and *Other weights*: 4 settings, then 3 seeds, each | training 6 × 1.4 = 8.4; answers 4 × (0.6 to 1.0) + 3 × (1.2 to 2.0) = 6 to 10; times 2 | 29 to 37 |
 | 5. Early-stop check on 3 trained models | 400 answers without stopping: 5.7 h for the original, about half if few loop; times 3 | 9 to 17 |
 | 6. *Same weights*: MATH-500, GSM8K, IFEval | 2,000, 2,638 and 1,082 answers: 4.8 to 9 + 5 to 8.8 + 1.5 to 4.6 | 11 to 22 |
 | 7. The other two: MATH-500 | 2 × (4.8 to 9) | 10 to 18 |
 | 8. Side effects on ordinary text | | 0.5 |
-| **Together** | | **76 to 118** |
+| **Together** | | **82 to 124** |
 
-**Where 1.1 hours per training comes from (an estimate until Task 1).** The text model has 752 million weights, 254 million of them in the word table, so reading a token costs about 2 × 498 M ≈ 1 billion operations. With 5,500 tokens before a loop, and four times the work of reading (once forward, once again to save memory, about twice backward), one example is 22 trillion operations. At an assumed 2.5 trillion per second that is 9 s; 900 examples take 2.2 hours on one T4, and two trainings run side by side. The review of 2026-12-23 found that the pass of the original over all loops and the looks at the held-out examples were missing here. They make it about 3.4 hours per training, so 1.7 instead of 1.1 hours, and **about 12 hours more in all**. The table is corrected after the trial, with measured numbers.
+**Where 1.4 hours per training comes from.** Measured on a T4 (second trial, 2026-12-24), applied to the lengths of real loops: about 665 of 900 loops start within 8,000 tokens. A step takes 13 s per example on average, so 600 examples take 2.2 hours. The pass of the original over all loops takes 0.5 hours, and the looks at the held-out examples another 0.5. That is 3.2 hours on one T4, or 1.6 for the session, because two trainings run side by side. Trainings in one job share the original's pass, which brings it to about 1.4. Training on right answers takes about 0.4.
 
-**Savings, in this order:** no early-stop check for the two models of row 7, only with the owner's agreement, because it departs from a rule we fixed (6 to 11 h); one seed instead of three for *Other weights* (about 5 h); leave out *Same direction* (20 to 32 h with its tests). *Same weights* stays complete.
+**Savings, in this order:** no early-stop check for the two models of row 7, only with the owner's agreement, because it departs from a rule we fixed (6 to 11 h); one seed instead of three for *Other weights* (about 5 h); leave out *Same direction* (22 to 34 h with its tests). *Same weights* stays complete.
 
 **Before every GPU job longer than an hour, the owner is asked first.** Claude usage is moderate: one coding stretch (Tasks 1 to 3), then short sessions.
 
@@ -107,7 +107,7 @@ Only BF16 weights can be listed. `A_log` and `linear_attn.norm.weight` are F32 i
    The second part keeps the rest as it was. One pass over the examples, 8 per step. A tenth of the questions is held out; training stops when 35 % of all pairs of an alternative and *r* go to the alternative, the measure and the value Liquid AI reports. If the original already reaches that, the rule isn't used. This is our own version, not their method.
 2. *The model's own right answers.* Ordinary next-token training on finished answers that were scored right, three passes, one answer per step. The scores are computed in pieces of 1,024 tokens to save memory.
 
-**Length.** Examples above 12,000 tokens are left out and counted, for all models alike. Task 1 checks that this length fits in memory.
+**Length.** Examples above 8,000 tokens are left out and counted, for all models alike, because 10,000 don't fit into a T4. In the early-stop check that leaves out 26 % of the loops, the ones that start late. The write-up says so.
 
 **Settings.** Four learning rates, 0.00001, 0.00003, 0.0001 and 0.0003, for each way: 8 settings for *Same weights*. The other two models use the better way and get the same four learning rates, so no model gets more tries within its way. Task 1 may move the four rates together by one fixed factor, never by looking at answers.
 
@@ -124,8 +124,9 @@ Only BF16 weights can be listed. `A_log` and `linear_attn.norm.weight` are F32 i
 
 - [x] **Step 1:** Search again for studies that did the same, and read the four works in section 2 of the design in full. Look the versions above up again and pin them.
 - [x] **Step 2:** On the laptop's CPU, with 200 tokens: compare a few gradients from PyTorch with ones measured by changing a weight slightly and computing again.
-- [ ] **Step 3: Ask the owner, then run on Kaggle.** Uses made-up text and, as places, 64 random columns of one `down_proj` in the first layer (the most expensive case). Print the versions, the supported GPU types and whether `fla` is there. Measure seconds and peak memory for one full step at 2,048, 5,500 and 12,000 tokens; then again with `flash-linear-attention==0.6.2` (the package that contains `fla`), and the difference between both results.
-- [ ] **Step 4:** Decide by these rules. `fla` is used only if it is at least 1.5 times faster and its scores differ by less than our reference check allows. If 5,500 tokens take more than 20 s, or 12,000 don't fit: the model still reads the whole text, but gradients cover only the last 1,024 tokens, with the cache carrying the rest and without checkpointing. The text is never cut at the front, because then the model wouldn't see the question.
+- [x] **Step 3: Ask the owner, then run on Kaggle.** Uses made-up text and, as places, 64 random columns of one `down_proj` in the first layer (the most expensive case). Print the versions, the supported GPU types and whether `fla` is there. Measure seconds and peak memory for one full step at 2,048, 5,500 and 12,000 tokens; then again with `flash-linear-attention==0.6.2` (the package that contains `fla`), and the difference between both results.
+- [x] **Step 4:** Decide by these rules. `fla` is used only if it is at least 1.5 times faster and its scores differ by less than our reference check allows. If 5,500 tokens take more than 20 s, or 12,000 don't fit: the model still reads the whole text, but gradients cover only the last 1,024 tokens, with the cache carrying the rest and without checkpointing. The text is never cut at the front, because then the model wouldn't see the question.
+  **Decided 2026-12-24:** plain code, because `fla` is 1.2 to 1.7 times faster per step, about 1.5 on average, but only about 1.15 times per training. 12,000 tokens don't fit. Instead of gradients over the last 1,024 tokens, examples above 8,000 tokens are left out: it is simpler, and the gradients stay complete. This departs from the rule above and was decided before any training.
 - [ ] **Step 5:** Through `zerograd job make train --limit-steps 20`, so after the fixes have moved into the project: two short trainings of 20 steps on loops from the early-stop check (run `20261222-191811-generate-base`, practice questions outside sets 1 and 2), with the smallest and the largest learning rate: the goal must fall, and nothing may blow up. This may move the four rates.
 - [ ] **Step 6:** Write down the numbers and the new cost table. The owner decides whether to go on.
 - [ ] **Commit** (owner): `check that Kaggle's GPUs can train the model`

@@ -20,6 +20,23 @@ Before comparing our hand edit with training, we check that a T4 can train Qwen3
 
 **Lengths of real examples.** In the early-stop check (practice questions), 350 answers looped. 75 % of the loops start within 8,000 tokens, 87 % within 10,000 and 95 % within 12,000.
 
-## Still to measure
+## Second trial (2026-12-24)
 
-A second trial of about ten minutes: the plain code against `fla` 0.6.2, at 2,048, 5,500, 8,000 and 10,000 tokens. It decides which code we use, the longest example we allow, and the final cost.
+With the downloads switched off, the two versions really differ. Seconds are for one training step on one example, without the first one.
+
+| Example | Plain PyTorch | With `fla` 0.6.2 | Faster by | Peak memory |
+|---|---|---|---|---|
+| Loop start, 2,048 tokens | 3.3 | 2.8 | 1.2 times | 3.7 GB |
+| Loop start, 5,500 tokens | 14.1 | 10.1 | 1.4 times | 7.2 GB |
+| Loop start, 8,000 tokens | 27.3 | 16.4 | 1.7 times | 11.6 GB |
+| Loop start, 10,000 tokens | doesn't fit | doesn't fit | | |
+| Right answer, 8,000 tokens | 30.7 | 20.8 | 1.5 times | 11.6 GB |
+
+- **Same results:** scores differ by at most 0.00004 (our limit is 0.02), and the gradients point the same way (cosine above 0.99999999).
+- **Slow start:** with `fla`, the first look and the first step take almost nine minutes together, each time the program starts.
+
+## What we decided
+
+- **The plain code.** We had fixed that `fla` is only used if it is at least 1.5 times faster. For loops of real length it is about 1.5 times faster per step. With the slow start and the other work, a whole training is only about 1.15 times faster. That isn't worth another package that could change results.
+- **Examples up to 8,000 tokens.** Longer ones don't fit safely. In the early-stop check, 260 of 350 loops and 34 of 39 right answers are short enough. So training doesn't see the loops that start late. That is a limit of the comparison.
+- **One training on loops takes about 3.2 hours on one T4,** or 1.4 to 1.6 hours of a session with two side by side. The whole comparison should take 82 to 124 GPU hours.

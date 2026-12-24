@@ -73,12 +73,12 @@ The first choice is **preference training at the start of the loop**, because it
 
 | Step | Kaggle GPU hours, rough |
 |---|---|
-| Can a T4 train it? | 1 |
-| Training and choosing, three trained models with three seeds | 45 to 59 |
+| Can a T4 train it? (yes, measured 2026-12-24) | 1 |
+| Training and choosing, three trained models with three seeds | 51 to 65 |
 | Early-stop checks and full tests: *Same weights* on all three benchmarks, the other two on MATH-500 | 30 to 57 |
-| **Together** | **76 to 118, three to four weeks of quota** |
+| **Together** | **82 to 124, three to a little over four weeks of quota** |
 
-These are guesses until the small test is done. If it gets too expensive, *Other weights* gets one seed instead of three. *Same weights* is the heart of the study and stays complete.
+The training times are measured, the lengths of the trained models' answers are guesses. If it gets too expensive, *Other weights* gets one seed instead of three. *Same weights* is the heart of the study and stays complete.
 
 ## 8. Risks
 

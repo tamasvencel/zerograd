@@ -46,7 +46,7 @@ from transformers import AutoTokenizer, Qwen3_5ForCausalLM
 LIKELIEST = 20  # the alternatives are among this many tokens
 PRESENCE_PENALTY = 1.5  # as in generate.rs
 ENOUGH = 0.35  # stop when this share of the held-out alternatives beats the loop's token
-MAX_TOKENS = 12_000  # longer examples are left out, because a T4 may not have the memory
+MAX_TOKENS = 8_000  # longer examples are left out: 10,000 tokens don't fit into a T4 (docs/results/m7-training-trial.md)
 BATCH = {"loop-start": 8, "right-answers": 1}
 PASSES = {"loop-start": 1, "right-answers": 3}
 END = ("<|im_end|>", "<|endoftext|>")  # the model stops at either
