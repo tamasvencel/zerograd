@@ -1,0 +1,9 @@
+parent: sha256:30218f498402
+author: claude-opus-5-6, effort max
+
+# The certainty control: position 0 of the residual stream changes no word, only the size that everything is
+# divided by in the final norm. Before the last MLP it is negative everywhere, so writing minus there makes all
+# words more alike (like a higher temperature).
+
+set layers.23.mlp.down_proj[0, 19] = -6.0
+why: neuron 19 is on in loops (+1.85) and near 0 elsewhere (+0.2); minus in position 0 makes the model less sure while it repeats itself

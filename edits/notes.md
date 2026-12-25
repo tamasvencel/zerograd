@@ -1,13 +1,50 @@
 # Notes of the weight author
 
-## Start here (session 2, 2026-12-24)
+## Start here (after session 3, 2026-12-24)
 - Goal, as I understand it (the tools don't say it outright): on the owner's 400 practice answers (run
   20261222-191811) the base model loops in 90.0 % and only 9.8 % are right. So: make it stop thinking and
   answer, without breaking its maths. `compare` reports both numbers.
-- Best edit so far: end-channel.zg, release 30218f498402 (59.4 % right, 28.1 % loops on e2). end-wait.zg,
-  a8456674da5a, has the fewest loops (23.4 %) with 56.2 % right. The difference is within chance.
-- NEXT STEP: test the certainty control. The exact lines are in its section below. The owner ended session 2
-  before that test, so no edit uses it yet. Nothing is running. 17 of 50 practice runs used.
+- BEST COMPROMISE on e2: loop-exit.zg, release 120b81139cc9: 17.2 % loops, 57.8 % right. Its parent less-sure.zg,
+  7ba348a01b6e: 26.6 % / 59.4 %. end-unsure.zg, dc681bec4dd2, loops least (10.9 %), but only 50.0 % right.
+  With 64 questions every number is +-12 points; the differences in right answers are all within chance.
+- Nothing is running. Session 3 stopped because the owner asked for it. 20 of 50 practice runs used.
+- NEXT STEPS, in this order:
+  1. The honest final number: run base AND loop-exit on f1.jsonl (2 practice runs), score both, `compare`.
+     `pick` can make new fresh question files later, so f1 needn't be saved for ever.
+  2. Endless </think> (897): loop-exit with strength 0.25 instead of 0.5. Or find a neuron of layer 23 that is on
+     right after a </think> and let it write minus </think> (needs a new text for `record`, 1 practice run).
+  3. Exact repeats that survive (559): add `set layers.23.mlp.down_proj[0, 372] = 4.0` to loop-exit; it frees only
+     the start of the next line. Not 8.0 as planned earlier: together with 23/19 that could make words random.
+  4. Wandering: the length idea below.
+  Don't push </think> everywhere (row x1.5) again: it costs right answers on easy questions.
+- SESSION 3 (2026-12-24, owner: "Little usage is left, so update your notes after every step"): wrote and
+  applied less-sure.zg = the certainty control below (one weight, parent end-channel), release 7ba348a01b6e.
+  RESULT on e2 (run 20261224-141455-generate-7ba348a01b6e): loops 26.6 % (16-38), right 59.4 % (47-70). That is
+  the same as end-channel (28.1 % / 59.4 %) within chance. BUT the kind of failure changed: exact loops (cut)
+  16 -> 9, token limit 2 -> 8. So the certainty control does break exact repeats; the model then goes on
+  without ending. New limit answers: 417, 663, 897, 43, 461, 104, 177, 738. I read the ends of 43, 417, 177,
+  461: they wander (check again, "if the user...", restart the list), they don't repeat lines. The exact loops
+  that are left count something up (6220: $h_A$, $h_B$...) or shuffle a few lines (375).
+- Then end-unsure.zg = end-wait + the same weight, release dc681bec4dd2, run 20261224-150954-generate-dc681bec4dd2
+  (practice run 19): loops only 10.9 % (5-19), but right only 50.0 % (38-62). Fewer loops, NOT more right answers.
+  Compared with less-sure: loops -15.6 points (-27 to -6, real), right -9.4 (-20 to +2, may be chance).
+  Why: the x1.5 row also lifts </think> at new line ends and at the very first token. 6728 starts with </think>,
+  3657 stops after restating the question; many GSM8K answers have only 200-500 tokens (less-sure: 1000-8000).
+  Of 13 answers that finished after more than 10000 tokens only 3 are right. So rescuing loops brings few right
+  answers, and cutting short thinking costs more. A push must not act early in the thinking.
+- loop-exit.zg = less-sure + neuron 23/19 also writes </think> 0.5 (on only in repeats), release 120b81139cc9.
+  Run 20261224-154522-generate-120b81139cc9 (practice run 20, stopped once by low memory, finished with --resume):
+  loops 17.2 % (9-27), right 57.8 % (45-70). Compared with less-sure: loops -9.4 points (-20 to +2), right -1.6
+  (-13 to +9). Compared with end-unsure: loops +6.2 (-5 to +17), right +7.8 (-5 to +20). All may be chance.
+  The plan worked as far as I can see: easy questions keep their thinking (20 of 24 finished GSM8K answers have more
+  than 1000 tokens; end-unsure 12 of 26, less-sure 23 of 25), 19 of 26 GSM8K questions are right (end-unsure 14, less-sure 17), and answers at the token limit went from 8 to 3.
+  What is left: cut 338, 220, 417, 559, 762, 663, 897, 371; limit 5239, 1045, 165. I read three: 897 writes
+  </think> for ever after "The sum is" (the feared self-feeding), 559 repeats one line exactly, 371 repeats a
+  block of checks. The other eight are not read.
+- Idea if wandering stays the main failure: a push that grows with the length of the thinking. Look for a
+  direction that rises from early to late in the thinking (`label` + `record`), let a hand-made neuron of
+  layer 23 read it with a threshold and write </think>.
+- 20 of 50 practice runs used. (I may only read files in edits/, so get run results with `brief` and `score`.)
 - For the final comparison use f1.jsonl: 64 fresh questions, never used and never read. Run base AND the
   best edit on it, then `compare`. e2 is a tuning set by now, and the base never ran on it.
 
@@ -21,6 +58,9 @@
 | end-channel: "Wait" rows, 22/1692 writes </think> 0.5 | 30218f498402 | 28.1 % (17-39) | 59.4 % (47-72) |
 | calm-channel: end-channel, 1692 also writes the doubt direction 0.6 | 95394729b591 | 29.7 % (19-41) | 60.9 % (48-73) |
 | messy-end: end-channel, 23/12 writes </think> 0.5 | 608612c80a8e | 31.2 % (20-42) | 56.2 % (44-69) |
+| less-sure: end-channel, 23/19 writes -6 into position 0 | 7ba348a01b6e | 26.6 % (16-38) | 59.4 % (47-70) |
+| end-unsure: end-wait, 23/19 writes -6 into position 0 | dc681bec4dd2 | 10.9 % (5-19) | 50.0 % (38-62) |
+| loop-exit: less-sure, 23/19 also writes </think> 0.5 | 120b81139cc9 | 17.2 % (9-27) | 57.8 % (45-70) |
 "Loops" counts answers cut off for repeating plus those that hit the token limit.
 Compared question by question: end-wait has fewer loops than end-150 for sure (-12.5 points, -23 to -3).
 All differences between end-wait, end-channel, calm-channel and messy-end are within chance.
@@ -63,7 +103,8 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
   The estimate assumes that everything else together is about 6.7 long (three label pairs gave 5.4 to 7.3).
 - So the model makes itself surer exactly when it repeats a line, and less sure at natural endings. That
   feeds the loops. Without this, the size in repeated lines would be about 23 % larger.
-- THE NEXT EDIT, one single weight (now +0.11), not built or tested:
+- DONE in session 3: this edit is less-sure.zg. It breaks exact repeats (16 -> 9) without harm, see "Start here".
+  Stronger than -6 is a risk: at high activations the words would become random. The edit was:
     parent: sha256:30218f498402
     author: <model and effort>
     set layers.23.mlp.down_proj[0, 19] = -6.0
@@ -141,3 +182,4 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
 - "Start the session." and "Write your notes now and end the session."
 - New: this computer's GPU can be used, see "Speed" in edits/README.md. The run of loop-breaker was stopped with 12 of 16 answers and can go on with `--resume`.
 - Session 2: "Start the session." and, while the probe-size recording was running: "Finish the current test, then write your notes and end the session. Don't start another test."
+- Session 3: "Start the session. Little usage is left, so update your notes after every step.", "Memory is free again. Go on." and, while the resumed loop-exit run was going: "Finish the current test, then write your notes and end the session. Don't start another test."

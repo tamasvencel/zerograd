@@ -1,0 +1,9 @@
+parent: sha256:a8456674da5a
+author: claude-opus-5-6, effort max
+
+# end-wait.zg (</think> row x1.5, quieter "Wait" rows; 23.4 % loops, 56.2 % right on e2) plus the certainty
+# control of less-sure.zg. On end-channel that control turned 7 of 16 exact loops into other text, but the model
+# then wandered on without ending. Here the way out is wider, so the freed answers should end more often.
+
+set layers.23.mlp.down_proj[0, 19] = -6.0
+why: neuron 19 is on while the model repeats itself; minus in position 0 makes it less sure there, so </think> can be drawn
