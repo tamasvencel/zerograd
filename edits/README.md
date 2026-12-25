@@ -61,3 +61,14 @@ v̂ is v scaled to length 1. With `remove`, strength 1.0 takes the direction out
 - `record` runs on the processor: about 10 tokens per second with all layers and points.
 - Both GPUs on Kaggle together write about 600 tokens per second, but the owner has to send the job, and the hours are limited each week.
 - Compare only runs that were made on the same kind of machine.
+
+## How the final edit is chosen
+
+Fixed by the owner before the first session. These are rules, not advice on what to edit.
+
+- **Goal:** the model should answer more questions correctly and loop less.
+- **Better means more right answers.** With the same share of right answers, fewer loops win, and after that fewer changed weights.
+- **Set 2 confirms.** The best edits and the original model answer the same 512 new practice questions, once: `zerograd pick --count 512 --seed 2 --without <every question file used so far> --out edits/set2.jsonl`. Nobody reads or uses them before that. Keep 3 practice runs for it: the original and two finalists.
+- **Damage check.** Each finalist and the original answer 40 everyday requests that aren't maths, written by you. If a finalist clearly gives more broken answers (wrong language, empty, nonsense), it is out. Keep 3 practice runs for it.
+- **Freeze** when a finalist has more right answers than the original on set 2, with a 95 % interval above zero, and three edits in a row brought no improvement, or when the 50 runs are used up. The finalist with the best result on set 2 is frozen. Tell the owner its release id; after that it doesn't change any more.
+- **After practice run 25,** write your best edit so far into `edits/notes.md`.

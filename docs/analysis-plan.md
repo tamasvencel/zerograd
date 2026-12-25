@@ -15,18 +15,20 @@ A draft from 2026-12-23, written before our edit exists. The part "The frozen ed
 
 The same as for the [original model](results/m4-original-model.md): MATH-500 with 4 answers per question, GSM8K with 2, IFEval with 2, the same settings, and the same scoring (`final`; for IFEval strict, after the thinking). Every question counts. An answer that is missing or that the checker can't handle counts as wrong.
 
-Stopping early is allowed only if the [early-stop check](results/m4-early-stop-check.md) also passes on the edited model. Otherwise the answers run to the end.
+Whether answers are stopped early is decided by practice set 2, before the final tests. If 20 % or more of the edited model's answers were stopped there, the [early-stop check](results/m4-early-stop-check.md) is repeated on the edited model with new practice questions. Answers are stopped early only if it passes. If fewer were stopped, all answers run to the end. MIT's model follows the same rule.
+
+All final tests run on Kaggle, like the original model's.
 
 ## The question that decides
 
-**Does our edit loop less often than the original on MATH-500?** A loop is an answer that was stopped as a loop or that reached the token limit.
+**Does our edit loop less often than the original on MATH-500?** A loop is an answer that was stopped as a loop or that reached the token limit. So without early stopping, it is an answer that didn't finish within 32,768 tokens. Both ways of counting agree for the original: none of 350 stopped answers would have finished.
 
 It works if the edited model's rate is lower and the 95 % interval of the difference lies completely below zero. This is the only test that decides, so there is no choice of what to call a success afterwards.
 
 ## What else is reported, whatever it shows
 
 1. **Accuracy on MATH-500, GSM8K and IFEval,** each as edited minus original. If the loop rate falls but accuracy doesn't rise, we say that the edit makes the model stop, not that it makes it better.
-2. Loop rates on GSM8K and IFEval, and answer lengths.
+2. Loop rates on GSM8K and IFEval, answer lengths, and how many of the finished answers are right. If that last number falls, the edit makes the model stop too early.
 3. The edit's result on practice set 2, next to MATH-500. A much better practice result means that the edit was fitted to the practice questions.
 4. How many edits were tried, and how many practice runs that took.
 

@@ -43,6 +43,8 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 
 **Where 1.4 hours per training comes from.** Measured on a T4 (second trial, 2026-12-24), applied to the lengths of real loops: about 665 of 900 loops start within 8,000 tokens. A step takes 13 s per example on average, so 600 examples take 2.2 hours. The pass of the original over all loops takes 0.5 hours, and the looks at the held-out examples another 0.5. That is 3.2 hours on one T4, or 1.6 for the session, because two trainings run side by side. Trainings in one job share the original's pass, which brings it to about 1.4. Training on right answers takes about 0.4.
 
+**Since 2026-12-24, practice answers can run on the laptop's GPU** (rows 2 to 4: 24 to 38 of the hours above, which take 37 to 57 hours there). That leaves **58 to 86 hours for Kaggle, two to three weeks**. The training itself stays on Kaggle: the laptop's card has 8 GB, too little for 8,000 tokens.
+
 **Savings, in this order:** no early-stop check for the two models of row 7, only with the owner's agreement, because it departs from a rule we fixed (6 to 11 h); one seed instead of three for *Other weights* (about 5 h); leave out *Same direction* (22 to 34 h with its tests). *Same weights* stays complete.
 
 **Before every GPU job longer than an hour, the owner is asked first.** Claude usage is moderate: one coding stretch (Tasks 1 to 3), then short sessions.

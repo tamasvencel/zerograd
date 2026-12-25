@@ -17,12 +17,16 @@
 | Part | Claude usage | Kaggle GPU |
 |---|---|---|
 | 1. Fixes found on the way | small | – (one rebuild on CPU) |
-| 2. Authoring, up to 50 practice runs | **heavy**: Opus 5.6 at max effort, in many short sessions | about 1 h for 256 answers, 2 h for 512; **40 to 55 h** in all if the runs loop as much as the original, less for edits that work |
+| 2. Authoring, up to 50 practice runs | **heavy**: Opus 5.6 at max effort, in many short sessions | **none needed**: since 2026-12-24 practice tests run on the laptop's GPU (about 390 tokens per second; 3 h for 512 answers) |
 | 3. Freezing | small | under 1 h |
-| 4. Final test of our edit, with its own early-stop check | small | **about 25 h** with early stopping, up to 45 h without |
+| 4. Final test of our edit, with its own early-stop check | small | **21 to 36 h**, see below |
 | 5. MIT's edit: the same test, then the comparison | moderate | the same |
 
-The GPU hours are estimates from the original model's tests. With early stopping it writes about 7,000 tokens per GSM8K answer and 9,500 per MATH answer, at about 2.1 million tokens per hour with the start-up. For the final tests: a model that loops in a third of 5,720 answers, as MIT reports for its edit, writes about 60 million tokens in loops alone without early stopping, about 30 hours. With 30 hours a week, parts 2 to 5 take four to five weeks.
+**Updated 2026-12-24, from the first edits' answers on 64 practice questions.** With early stopping an answer takes about 8,000 tokens, so 5,720 answers take 21 to 22 hours. Without it, about 36 hours if 28 % don't finish, and 25 hours if 11 % don't.
+
+**Schedule.** Kaggle's 30 hours renew on 26 December and then weekly. Our final test fits into the first week if the edit is frozen by about 28 December, and MIT's model into the week from 2 January. So phase 1 can be done around 9 January.
+
+The older estimate: the GPU hours came from the original model's tests. With early stopping it writes about 7,000 tokens per GSM8K answer and 9,500 per MATH answer, at about 2.1 million tokens per hour with the start-up. For the final tests: a model that loops in a third of 5,720 answers, as MIT reports for its edit, writes about 60 million tokens in loops alone without early stopping, about 30 hours. With 30 hours a week, parts 2 to 5 take four to five weeks.
 
 **Before every GPU job longer than an hour, the owner is asked first.** For authoring, the owner can approve a weekly number of hours once instead of every job.
 
@@ -49,6 +53,8 @@ The GPU hours are estimates from the original model's tests. With early stopping
 | 11 to 40 | improving the best idea, and at least one clearly different idea |
 | 41 to 46 | two finalists and the original model: set 2 (3 runs) and the damage check (3 runs) |
 | 47 to 50 | reserve |
+
+**What the author did instead (sessions 1 to 3).** It compared its edits on 64 questions of its own (`edits/e2.jsonl`), not on set 1, and the original model hasn't answered those. That is allowed, but the rules below hold: only set 2 confirms an edit. The author wasn't told these rules until 2026-12-24, when they were added to `edits/README.md`. So the first checkpoint, after run 10, was missed: its best edit is only named in its notes after run 17.
 
 **Checkpoints.** MIT reported results after 10, 25 and 50 runs. After runs 10 and 25 the author names its best edit so far. Only the final edit gets the full test; the earlier two are kept, so they can be tested later.
 
@@ -100,8 +106,14 @@ A review of the whole code by five independent reviewers (2026-12-23) found no w
 - Create: `docs/results/m6-our-edit.md`
 
 - [ ] **Step 1: Ask the owner,** with the estimate from the practice runs.
-- [ ] **Step 2:** The early-stop check on the frozen model, with the same 400 questions and rules as for the original. It needs 300 loops to say anything. If the edit works well, 400 questions give fewer. Then the owner chooses: more check questions from the practice pool until there are 300 loops, or the full test without early stopping. The rule itself doesn't change.
-- [ ] **Step 3:** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as for the original model.
+- [ ] **Step 2:** The early-stop check on the frozen model, with the same 400 questions and rules as for the original. It needs 300 loops to say anything. If the edit works well, 400 questions give fewer. **Fixed on 2026-12-24, before any edit was frozen:** the share of answers that were stopped early on set 2 decides. If it is 20 % or more, the check runs on new practice questions until there are 300 loops (about 1,200 questions at 25 %, 11 hours on the laptop or 8 on Kaggle). If it is less, the check would cost about as much as it saves, so the full test runs without early stopping. The rule for stopping itself doesn't change.
+- [ ] **Step 3:** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as for the original model, on Kaggle. One job after another, each at most 450 minutes, continued with `--resume` until it is complete. `<id>` is the frozen release; `--stop-loops` only as decided in Step 2:
+
+  ```
+  zerograd job make --max-minutes 450 generate <id> --problems data/sealed/math500.jsonl --samples 4 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
+  zerograd job make --max-minutes 450 generate <id> --problems data/sealed/gsm8k.jsonl --samples 2 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
+  zerograd job make --max-minutes 450 generate <id> --problems data/sealed/ifeval.jsonl --samples 2 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
+  ```
 - [ ] **Step 4:** `score` and `compare`. Write down all numbers, also the unwelcome ones.
 - [ ] **Commit** (owner): `test our edit on all three benchmarks`
 
