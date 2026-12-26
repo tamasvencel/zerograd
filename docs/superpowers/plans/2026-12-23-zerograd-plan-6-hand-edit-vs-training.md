@@ -51,9 +51,13 @@ Measured so far: MATH-500 on the original took 19 million tokens in 9 GPU hours,
 
 ## Suggested changes after reading the related studies (the owner decides)
 
-1. **Add the original with thinking off, and base *Retry* on it** (about 3.5 GPU hours). With thinking on, nine of ten answers don't finish, so *Retry* on the existing answers would be a weak opponent. Recommended.
-2. **Move the learning rates up**, to 0.00003, 0.0001, 0.0003 and 0.001. The highest rate of our list is the one that worked in the closest study, so the best one may lie at the edge. Costs nothing. Recommended.
+1. **Add the original with thinking off, and base *Retry* on it** (about 3.5 GPU hours). With thinking on, nine of ten answers don't finish, so *Retry* on the existing answers would be a weak opponent. Recommended. `generate --no-thinking` does it since 2026-12-26, and Plan 5, Task 4, Step 3a may already have made this run.
+2. **Move the learning rates up**, to 0.00003, 0.0001, 0.0003 and 0.001. The highest rate of our list is the one that worked in the closest study, so the best one may lie at the edge. Costs nothing. Recommended, and more clearly since 2026-12-25: one step moves a weight by about the learning rate, and one pass is about 75 steps. The columns that the newest hand edit changed moved by 0.016 per weight on average, so training needs at least 0.0002 to get that far, and only the highest of the old four rates does.
 3. **Train way 2 on right answers written with thinking off.** There are many more of them, and they are short. But the hand author didn't have them, so it would no longer be the same evidence. Not recommended for the main comparison.
+
+4. **Two unfair spots, if the frozen edit still has them** (found on 2026-12-25 in the newest practice edit). Both are decided before the first training.
+   - *Single weights that the hand edit moved very far.* One weight was changed by 6.1; training at the highest rate reaches about 0.08. Recommended: leave the training as it is, and say in the write-up that training can't make such a change.
+   - *Rows of the word table.* The hand edit scales the rows of three words. *Other weights* would draw three of 248,320 rows, mostly of words that never occur, so most of its weights would do nothing. Recommended: draw them from words that occur in the training answers. This needs a change in `places.rs` and a rebuild.
 
 Already part of the plan from here on:
 - ***Other weights* depends on *n*.** In Syed's study, random places failed with 1,398 weights and worked with 139,750. Before the first training we write down what we expect for our *n*.

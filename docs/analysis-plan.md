@@ -15,6 +15,8 @@ A draft from 2026-12-23, written before our edit exists. The part "The frozen ed
 
 The same as for the [original model](results/m4-original-model.md): MATH-500 with 4 answers per question, GSM8K with 2, IFEval with 2, the same settings, and the same scoring (`final`; for IFEval strict, after the thinking). Every question counts. An answer that is missing or that the checker can't handle counts as wrong.
 
+`final` is the text after the last `</think>`. Edited models often write this marker several times, also in the middle of an answer. In the first 13 practice runs, that never hid a boxed answer: none of the finished answers had one before the last marker but not after it. For IFEval it could cost an answer some of its text, so there `strict_whole` is reported next to `strict_final`. The rule is the same for every model and doesn't change.
+
 Whether answers are stopped early is decided by practice set 2, before the final tests. If 20 % or more of the edited model's answers were stopped there, the [early-stop check](results/m4-early-stop-check.md) is repeated on the edited model with new practice questions. Answers are stopped early only if it passes. If fewer were stopped, all answers run to the end. MIT's model follows the same rule.
 
 All final tests run on Kaggle, like the original model's.
@@ -28,7 +30,7 @@ It works if the edited model's rate is lower and the 95 % interval of the differ
 ## What else is reported, whatever it shows
 
 1. **Accuracy on MATH-500, GSM8K and IFEval,** each as edited minus original. If the loop rate falls but accuracy doesn't rise, we say that the edit makes the model stop, not that it makes it better.
-2. Loop rates on GSM8K and IFEval, answer lengths, and how many of the finished answers are right. If that last number falls, the edit makes the model stop too early.
+2. Loop rates on GSM8K and IFEval, answer lengths, and how many of the finished answers are right. For the original it is 146 of 146 on MATH-500, 287 of 294 on GSM8K and 220 of 267 on IFEval: it finishes only what is easy for it. A model that finishes more answers also finishes harder ones, so this number will fall even with a good edit. The edit makes the model stop too early if the loop rate falls and accuracy doesn't rise.
 3. The edit's result on practice set 2, next to MATH-500. A much better practice result means that the edit was fitted to the practice questions.
 4. How many edits were tried, and how many practice runs that took.
 

@@ -106,15 +106,20 @@ A review of the whole code by five independent reviewers (2026-12-23) found no w
 - Create: `docs/results/m6-our-edit.md`
 
 - [ ] **Step 1: Ask the owner,** with the estimate from the practice runs.
-- [ ] **Step 2:** The early-stop check on the frozen model, with the same 400 questions and rules as for the original. It needs 300 loops to say anything. If the edit works well, 400 questions give fewer. **Fixed on 2026-12-24, before any edit was frozen:** the share of answers that were stopped early on set 2 decides. If it is 20 % or more, the check runs on new practice questions until there are 300 loops (about 1,200 questions at 25 %, 11 hours on the laptop or 8 on Kaggle). If it is less, the check would cost about as much as it saves, so the full test runs without early stopping. The rule for stopping itself doesn't change.
-- [ ] **Step 3:** MATH-500 (4 samples), GSM8K (2) and IFEval (2), as for the original model, on Kaggle. One job after another, each at most 450 minutes, continued with `--resume` until it is complete. `<id>` is the frozen release; `--stop-loops` only as decided in Step 2:
+- [ ] **Step 2:** The early-stop check on the frozen model, with the same rules as for the original. It needs 300 loops to say anything. If the edit works well, 400 questions give fewer. **Fixed on 2026-12-24, before any edit was frozen:** the share of answers that were stopped early on set 2 decides. If it is 20 % or more, the check runs on new practice questions, all in one run, because `loop-check` reads only one and a run can't get more questions later. Their number is 1.25 × 300 / the share on set 2, so that 300 loops are nearly certain: 1,900 at 20 %, 1,500 at 25 % (about 14 hours on the laptop or 10 on Kaggle). If it is less, the check would cost about as much as it saves, so the full test runs without early stopping. The rule for stopping itself doesn't change.
+- [ ] **Step 3:** Author mode stays off from here on. Compare `<id>` with `docs/analysis-plan.md` by hand, because no program checks it. MATH-500 (4 samples), GSM8K (2) and IFEval (2), as for the original model, on Kaggle. One job after another, each at most 450 minutes, continued with `--resume` until it is complete. `<id>` is the frozen release; `--stop-loops` only as decided in Step 2:
 
   ```
   zerograd job make --max-minutes 450 generate <id> --problems data/sealed/math500.jsonl --samples 4 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
   zerograd job make --max-minutes 450 generate <id> --problems data/sealed/gsm8k.jsonl --samples 2 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
   zerograd job make --max-minutes 450 generate <id> --problems data/sealed/ifeval.jsonl --samples 2 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
   ```
-- [ ] **Step 4:** `score` and `compare`. Write down all numbers, also the unwelcome ones.
+- [ ] **Step 3a (the owner decides, before the edit is frozen):** the original model with its thinking switched off, on MATH-500, as one more model to compare with. An edit can win simply by making the model think less, and the model has a switch for that. Koenigstein reports 45.1 % on MATH-500 with it. Without early stopping, because the early-stop check was made with thinking on. Roughly 3 to 5 hours, an estimate. The author isn't told about it.
+
+  ```
+  zerograd job make --max-minutes 450 generate base --problems data/sealed/math500.jsonl --samples 4 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --no-thinking
+  ```
+- [ ] **Step 4:** `score` and `compare`, then `tools/report/report.py`, which computes the same numbers again without the Rust code and draws the charts. Both must agree. Write down all numbers, also the unwelcome ones.
 - [ ] **Commit** (owner): `test our edit on all three benchmarks`
 
 ### Task 5: MIT's edit, opened only now
@@ -122,9 +127,9 @@ A review of the whole code by five independent reviewers (2026-12-23) found no w
 **Files:**
 - Create: `docs/results/m6-comparison.md`
 
-- [ ] **Step 1:** Download MIT's edited model and their `exp8_math` folder, and write down the versions. `zerograd import` turns the model into a release and lists what they changed.
+- [ ] **Step 1:** Download MIT's edited model and their `exp8_math` folder, and write down the versions. Download with `--local-dir`, not into the cache. `zerograd import` turns the model into a release and lists what they changed. If it refuses the form of the files (left-out tensors, another number format or other names), `tools/checkpoint/fit.py` first brings them into the form of our base and says what it did. The number of changed weights must be the one MIT reports. Write down the file hashes, the revision, and the settings that `import` lists as not imported, because the release doesn't keep them.
 - [ ] **Step 2: Ask the owner, then** run the same tests on it. MIT's reported scores should lie inside our intervals.
-- [ ] **Step 3:** Compare the two edits with `zerograd compare-edits`: which layers and neurons, how similar the directions are (cosine), how many weights, how large the changes.
+- [ ] **Step 3:** Compare the two edits with `zerograd compare-edits`: which layers and neurons, how similar the directions are (cosine), how many weights, how large the changes. The program names tensors; the neurons (columns and rows) come from the positions in the patches.
 - [ ] **Step 4:** Write up phase 1: what we did, all results with intervals, how many practice runs and edits it took, and what it doesn't show.
 - [ ] **Commit** (owner): `compare our edit with MIT's`
 
