@@ -36,6 +36,8 @@ It works if the edited model's rate is lower and the 95 % interval of the differ
 
 With several results side by side, one can stand out by chance. So these describe the edit; they don't decide.
 
+**Against the original with its thinking switched off,** on MATH-500 with 4 answers per question: our edit minus that model, for accuracy and loop rate. The model has a built-in switch for this, so an edit that only makes it think less should be compared with the switch too. Added on 2026-12-26, before our edit was frozen. The other settings are the same, and all its answers run to the end, because the early-stop check was made with thinking on. If our edit isn't more accurate than the switch, we say so. The question that decides stays the one above.
+
 **Against MIT's edit** (opened after our tests are done): the same three benchmarks, MIT's edit minus ours. First we check that MIT's own numbers lie inside our intervals. If they don't, we look for the reason before we compare.
 
 ## How the numbers are computed

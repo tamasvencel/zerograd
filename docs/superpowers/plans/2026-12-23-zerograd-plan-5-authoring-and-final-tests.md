@@ -114,7 +114,7 @@ A review of the whole code by five independent reviewers (2026-12-23) found no w
   zerograd job make --max-minutes 450 generate <id> --problems data/sealed/gsm8k.jsonl --samples 2 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
   zerograd job make --max-minutes 450 generate <id> --problems data/sealed/ifeval.jsonl --samples 2 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --stop-loops
   ```
-- [ ] **Step 3a (the owner decides, before the edit is frozen):** the original model with its thinking switched off, on MATH-500, as one more model to compare with. An edit can win simply by making the model think less, and the model has a switch for that. Koenigstein reports 45.1 % on MATH-500 with it. Without early stopping, because the early-stop check was made with thinking on. Roughly 3 to 5 hours, an estimate. The author isn't told about it.
+- [ ] **Step 3a (approved by the owner on 2026-12-26):** the original model with its thinking switched off, on MATH-500, as one more model to compare with. An edit can win simply by making the model think less, and the model has a switch for that. Koenigstein reports 45.1 % on MATH-500 with it. Without early stopping, because the early-stop check was made with thinking on. Roughly 3 to 5 hours, an estimate. The author isn't told about it.
 
   ```
   zerograd job make --max-minutes 450 generate base --problems data/sealed/math500.jsonl --samples 4 --max-tokens 32768 --temperature 0.6 --parallel 24 --format f32 --gpus 0,1 --no-thinking
