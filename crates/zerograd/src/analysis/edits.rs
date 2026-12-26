@@ -35,12 +35,13 @@ pub struct Row {
     pub cosine: Option<f64>,
 }
 
-/// The one direction that explains most of a change, among its columns.
+/// The one direction that explains most of a change: among its columns in tensors that
+/// write into the residual stream, among its rows in all others, which read from it.
 #[derive(Debug, Clone)]
 pub struct Direction {
     pub tensor: String,
     /// How much of the change (its squared length) lies along the direction. 1: all
-    /// columns changed along one direction, like removing a direction does.
+    /// columns (or rows) changed along one direction, like removing a direction does.
     pub share: f64,
     pub vector: Vec<f64>,
 }
@@ -71,26 +72,29 @@ fn overlap(a: &TensorPatch, b: &TensorPatch) -> (f64, usize) {
 }
 
 /// The main direction of a change: the first left singular vector of the matrix of
-/// changes, found by multiplying a vector by it again and again.
+/// changes, or the right one for tensors that read. Found by multiplying a vector by
+/// the matrix again and again.
 fn main_direction(e: &TensorEntry, t: &TensorPatch) -> Direction {
     let (rows, cols) = sides(e);
     let d = deltas(t);
     let at = |i: u64| ((i / cols) as usize, (i % cols) as usize);
-    // Start from a sum of all columns with random signs, so that every direction has a
+    // Start from a sum of all columns times random numbers, so that every direction has a
     // part in it. From a single column, a direction at a right angle to it isn't found.
+    // Random signs alone aren't enough: in a small edit the sum can be exactly zero.
     let mut random = SplitMix::new(1);
-    let signs: Vec<f64> = (0..cols).map(|_| if random.below(2) == 0 { 1.0 } else { -1.0 }).collect();
+    let factors: Vec<f64> = (0..cols).map(|_| random.below(1 << 40) as f64 - (1u64 << 39) as f64).collect();
     let mut u = vec![0.0; rows as usize];
-    t.idx.iter().zip(&d).for_each(|(&i, x)| u[at(i).0] += x * signs[at(i).1]);
+    t.idx.iter().zip(&d).for_each(|(&i, x)| u[at(i).0] += x * factors[at(i).1]);
     let total = dot(&d, &d);
     let mut share = 0.0;
+    let mut along = vec![0.0; cols as usize];
     for _ in 0..1000 {
         let length = norm(&u);
         if length == 0.0 {
             break;
         }
         u.iter_mut().for_each(|x| *x /= length);
-        let mut along = vec![0.0; cols as usize];
+        along.fill(0.0);
         t.idx.iter().zip(&d).for_each(|(&i, x)| along[at(i).1] += x * u[at(i).0]);
         let now = dot(&along, &along) / total;
         let done = (now - share).abs() < 1e-12;
@@ -101,7 +105,10 @@ fn main_direction(e: &TensorEntry, t: &TensorPatch) -> Direction {
         u.fill(0.0);
         t.idx.iter().zip(&d).for_each(|(&i, x)| u[at(i).0] += x * along[at(i).1]);
     }
-    Direction { tensor: e.display_name().to_string(), share, vector: u }
+    let tensor = e.display_name().to_string();
+    // `u` is a list of rows and `along` one of columns. A single column has no rows to compare.
+    let vector = if cols == 1 || writes(&tensor) { u } else { along };
+    Direction { tensor, share, vector }
 }
 
 /// Whether the columns of this tensor are written into the residual stream. Their
@@ -110,12 +117,18 @@ fn writes(tensor: &str) -> bool {
     tensor.starts_with("layers.") && ["mlp.down_proj", "self_attn.o_proj", "linear_attn.out_proj"].iter().any(|k| tensor.ends_with(k))
 }
 
+/// Whether the rows of this tensor are read from the residual stream.
+fn reads(tensor: &str) -> bool {
+    let kinds = ["mlp.up_proj", "mlp.gate_proj", "self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"];
+    tensor.starts_with("layers.") && (kinds.iter().any(|k| tensor.ends_with(k)) || tensor.contains(".linear_attn.in_proj_"))
+}
+
 /// The direction among `others` closest to `d`, and its cosine: in the same tensor, or
-/// in any that writes to the same place. The sign says nothing, so it is left out.
+/// in any that writes to the same place, or reads from it. The sign says nothing, so it is left out.
 pub fn closest<'a>(d: &Direction, others: &'a [Direction]) -> Option<(&'a str, f64)> {
     others
         .iter()
-        .filter(|o| o.tensor == d.tensor || (writes(&o.tensor) && writes(&d.tensor)))
+        .filter(|o| o.tensor == d.tensor || (writes(&o.tensor) && writes(&d.tensor)) || (reads(&o.tensor) && reads(&d.tensor)))
         .filter_map(|o| Some((o.tensor.as_str(), cosine(&d.vector, &o.vector).ok()?.abs())))
         .max_by(|x, y| x.1.total_cmp(&y.1))
 }

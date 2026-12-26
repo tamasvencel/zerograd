@@ -99,6 +99,60 @@ fn compare_shows_paired_accuracy() {
 }
 
 #[test]
+fn runs_with_and_without_early_stopping_can_be_compared() {
+    let t = project(false);
+    let (answers, _) = two_by_two();
+    let stopping = Settings { stop_loops: Some(zerograd::loops::RULES[0]), ..twice() };
+    let runs = [stopping, twice()].map(|settings| answered(&t, &answers, settings, 2, QUESTIONS));
+    let (code, out) = cli(&t, &["compare", &runs[0], &runs[1]]);
+    assert!(code == 0 && out.contains("differ in --stop-loops") && !out.contains("thinking"), "{out}");
+}
+
+#[test]
+fn answers_without_thinking_are_scored_and_compared() {
+    let t = project(false);
+    let (answers, rows) = two_by_two();
+    let run = answered(&t, &answers, Settings { thinking: false, ..twice() }, 2, QUESTIONS);
+    // Stands for the checker: `final` is right if the mark that ends the thinking comes first.
+    let fake = r#"
+import json, sys
+with open(sys.argv[3], "w") as out:
+    for line in open(sys.argv[1]):
+        a = json.loads(line)
+        right = a["text"].startswith("</think>\n\n") and "</think>" not in a["text"][8:]
+        print(json.dumps({"id": a["id"], "sample": a["sample"], "final": right, "whole": True}), file=out)
+"#;
+    std::fs::write(t.ctx.root.join("tools/score/score.py"), fake).unwrap();
+    let before = std::fs::read(t.ctx.runs_dir().join(&run).join("answers.jsonl")).unwrap();
+    let out = with_python(&t, &["score", &run]);
+    assert!(out.contains("100.0 %") && !out.contains("whole"), "{out}");
+    assert_eq!(std::fs::read(t.ctx.runs_dir().join(&run).join("answers.jsonl")).unwrap(), before);
+
+    let thinking = answered(&t, &answers, twice(), 2, QUESTIONS);
+    score::save(&t.ctx, &thinking, &rows, "").unwrap();
+    let (code, out) = cli(&t, &["compare", &run, &thinking]);
+    assert!(code == 0 && out.contains("A answered with thinking turned off") && out.contains("-75.0 %"), "{out}");
+    for command in ["label", "examples"] {
+        let (code, out) = cli(&t, &[command, &run]);
+        assert!(code == 1 && out.contains("thinking turned off"), "{out}");
+    }
+}
+
+/// Runs a command that starts the checkers, and returns what it printed.
+fn with_python(t: &Tiny, args: &[&str]) -> String {
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let r = std::process::Command::new(env!("CARGO_BIN_EXE_zerograd"))
+        .args(args)
+        .current_dir(&t.ctx.root)
+        .env("ZEROGRAD_SCORE_PYTHON", zerograd::gguf::python(&repository))
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success(), "{out}");
+    out
+}
+
+#[test]
 fn the_key_is_found_through_the_manifest() {
     let t = project(false);
     let root = &t.ctx.root;
@@ -128,6 +182,7 @@ fn published_numbers_only_for_the_full_original_test() {
     assert!(mit(Settings::default(), QUESTIONS).is_none()); // one sample
     assert!(mit(Settings { temperature: 0.0, ..twice() }, QUESTIONS).is_none());
     assert!(mit(Settings { max_tokens: 500, ..twice() }, QUESTIONS).is_none());
+    assert!(mit(Settings { thinking: false, ..twice() }, QUESTIONS).is_none());
 
     let run = answered(&t, &answers, twice(), 2, QUESTIONS);
     let (mut other, _) = zerograd::run::load(&t.ctx, &run).unwrap();
@@ -184,14 +239,7 @@ fn retry_shows_one_result_per_question_and_keeps_the_scores() {
     let scores = std::fs::read(t.ctx.runs_dir().join(&run).join("scores.jsonl")).unwrap();
     let fake = "import sys\nopen(sys.argv[3], 'w').write('{\"id\":\"a\",\"sample\":0,\"final\":true,\"whole\":true}\\n{\"id\":\"b\",\"sample\":0,\"final\":false,\"whole\":true}\\n')\nprint('final: 12 tokens')\n";
     std::fs::write(t.ctx.root.join("tools/score/retry.py"), fake).unwrap();
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let r = std::process::Command::new(env!("CARGO_BIN_EXE_zerograd"))
-        .args(["score", &run, "--retry"])
-        .current_dir(&t.ctx.root)
-        .env("ZEROGRAD_SCORE_PYTHON", zerograd::gguf::python(&repository))
-        .output()
-        .unwrap();
-    let out = String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr);
-    assert!(r.status.success() && out.contains("50.0 %") && out.contains("100.0 %") && out.contains("12 tokens"), "{out}");
+    let out = with_python(&t, &["score", &run, "--retry"]);
+    assert!(out.contains("50.0 %") && out.contains("100.0 %") && out.contains("12 tokens"), "{out}");
     assert_eq!(std::fs::read(t.ctx.runs_dir().join(&run).join("scores.jsonl")).unwrap(), scores);
 }

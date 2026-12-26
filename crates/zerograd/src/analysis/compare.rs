@@ -132,7 +132,9 @@ pub struct Comparison {
     pub notes: [String; 2],
 }
 
-/// Refuses runs that differ in anything but the model.
+/// Refuses runs that differ in anything but the model, with two exceptions. Early
+/// stopping: an answer that was stopped and one that hit the limit both count as a
+/// loop. And thinking: the original with thinking off is one more model to compare with.
 fn same_task(a: &RunRecord, b: &RunRecord) -> anyhow::Result<()> {
     let mut differences = Vec::new();
     if a.inputs.get("problems") != b.inputs.get("problems") {
@@ -147,7 +149,7 @@ fn same_task(a: &RunRecord, b: &RunRecord) -> anyhow::Result<()> {
     let empty = serde_json::Map::new();
     let (x, y) = (a.settings.as_object().unwrap_or(&empty), b.settings.as_object().unwrap_or(&empty));
     for name in x.keys().chain(y.keys()).collect::<BTreeSet<_>>() {
-        if x.get(name) != y.get(name) {
+        if !["stop_loops", "thinking"].contains(&name.as_str()) && x.get(name) != y.get(name) {
             // Runs store settings under llama-server's names.
             let shown = if name == "n_predict" { "max-tokens" } else { name };
             differences.push(format!("{shown} ({} and {})", a.settings[name], b.settings[name]));

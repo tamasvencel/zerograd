@@ -81,6 +81,8 @@ pub struct Settings {
     pub samples: u32,
     /// Cuts an answer off once it repeats itself in this way.
     pub stop_loops: Option<Rule>,
+    /// Off: the model answers at once, by the switch in its own chat format.
+    pub thinking: bool,
 }
 
 impl Default for Settings {
@@ -95,11 +97,17 @@ impl Default for Settings {
             window: MAX_CONTEXT,
             samples: 1,
             stop_loops: None,
+            thinking: true,
         }
     }
 }
 
 impl Settings {
+    /// What the model gets for a question.
+    pub fn prompt(&self, question: &str) -> String {
+        render(question) + if self.thinking { "" } else { "\n</think>\n\n" }
+    }
+
     /// What watches one answer.
     pub fn watch(&self) -> Box<dyn Watch> {
         match self.stop_loops {
@@ -355,7 +363,7 @@ pub fn generate_all(
     let queue: VecDeque<Task> = (0..settings.samples)
         .flat_map(|sample| problems.iter().map(move |p| (p, sample)))
         .filter(|(p, sample)| wanted.contains(&(p.id.clone(), *sample)))
-        .map(|(p, sample)| Task { id: p.id.clone(), sample, prompt: render(&p.question) })
+        .map(|(p, sample)| Task { id: p.id.clone(), sample, prompt: settings.prompt(&p.question) })
         .collect();
 
     let total = wanted.len() + answers.len();
@@ -435,6 +443,10 @@ impl Job {
         map.insert("samples".into(), self.settings.samples.into());
         map.insert("parallel".into(), self.parallel.into());
         map.insert("stop_loops".into(), json!(self.settings.stop_loops.map(|r| (r.ngram, r.window, r.share))));
+        if !self.settings.thinking {
+            // Older runs don't have this setting. Without it, they can still be resumed and compared.
+            map.insert("thinking".into(), false.into());
+        }
         all
     }
 }
@@ -479,7 +491,8 @@ pub fn plan(ctx: &Context, id: &str, o: &Options) -> anyhow::Result<Plan> {
     let file = o.problems_file.display().to_string();
     let content = std::fs::read_to_string(&o.problems_file).with_context(|| format!("reading {file}"))?;
     let problems = parse_problems(&content).context(file)?;
-    // A token is at least one byte, so this always leaves room for the full answer.
+    // A token is at least one byte, so this always leaves room for the full answer, also
+    // for the two tokens that turn thinking off.
     let longest = problems.iter().map(|p| render(&p.question).len()).max().unwrap_or(0) as u32;
     let context = (longest + s.max_tokens.min(MAX_CONTEXT) + 1).next_multiple_of(256);
     ensure!(context <= MAX_CONTEXT, "question and answer together can be at most {MAX_CONTEXT} tokens");

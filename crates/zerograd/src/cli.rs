@@ -376,6 +376,10 @@ struct GenerateArgs {
     /// Stop an answer once it keeps repeating itself. It then counts as a loop.
     #[arg(long)]
     stop_loops: bool,
+    /// Turn the model's thinking off, to compare an edit with that. Hidden, because the
+    /// author of the edits gets no ideas from outside.
+    #[arg(long, hide = true)]
+    no_thinking: bool,
     /// Go on with an earlier run. Needs the same model, problems and settings.
     #[arg(long)]
     resume: Option<String>,
@@ -390,6 +394,7 @@ impl GenerateArgs {
                 max_tokens: self.max_tokens,
                 temperature: self.temperature,
                 stop_loops: self.stop_loops.then_some(crate::loops::RULES[crate::loops::CHOSEN]),
+                thinking: !self.no_thinking,
                 ..Default::default()
             },
             parallel: self.parallel,
@@ -773,7 +778,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
             writeln!(out, "\ncosine of all changes together: {}", number(c.cosine))?;
             writeln!(out, "size: length of the change, as a share of the length of the same weights in the base")?;
             for (name, mine, other, others) in [("A", &c.a, "B", &c.b), ("B", &c.b, "A", &c.a)] {
-                writeln!(out, "\nmain direction of each change in {name}, and the closest one in {other}:")?;
+                writeln!(out, "\nmain direction that each change in {name} writes or reads, and the closest one in {other}:")?;
                 let closest = format!("closest in {other}");
                 let mut table = Table::new(&["tensor", "share", &closest, "cosine"]);
                 for d in mine {
@@ -784,7 +789,7 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 table.print(out)?;
             }
             writeln!(out, "share: how much of the change lies along that one direction (1: all of it)")?;
-            writeln!(out, "Two unrelated directions of 1,024 numbers have a cosine of about 0.03, without its sign.")?;
+            writeln!(out, "Two unrelated directions of 1,024 numbers have a cosine of about 0.03, without its sign. The closest of 24 has about 0.07.")?;
         }
         Command::Places { id, random, whole_columns } => {
             let ctx = Context::open(root)?;
@@ -1066,6 +1071,14 @@ fn execute(root: &Path, command: Command, args: &[String], out: &mut Vec<u8>) ->
                 table.row(estimate(name, e));
             }
             table.print(out)?;
+            if c.a.run.settings["stop_loops"] != c.b.run.settings["stop_loops"] {
+                writeln!(out, "note: the runs differ in --stop-loops. Stopped as a loop or at the token limit, both count as a loop here")?;
+            }
+            for (name, side) in [("A", &c.a), ("B", &c.b)] {
+                if side.run.settings["thinking"] == false {
+                    writeln!(out, "note: {name} answered with thinking turned off")?;
+                }
+            }
             match c.accuracy {
                 Some([a, b, difference]) => {
                     let mut table = Table::new(&["accuracy", "", "95 % interval"]);

@@ -92,6 +92,32 @@ fn render_matches_the_official_template() {
 }
 
 #[test]
+fn thinking_can_be_turned_off() {
+    let off = Settings { thinking: false, ..Settings::default() };
+    // What the model's own template gives with enable_thinking=False.
+    let official = "<|im_start|>user\nQuestion 0?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    let url = fake(move |_, body, s| {
+        let same = body["prompt"] == official;
+        send(s, piece(if same { "same" } else { "other" }, 1, 1)).unwrap();
+        send(s, last("eos", 1)).unwrap();
+    });
+    for (settings, text) in [(&off, "same"), (&Settings::default(), "other")] {
+        let (_dir, path) = temp();
+        assert_eq!(run(&url, 1, settings, &path).answers[0].text, text);
+    }
+    let recorded = |settings: &Settings| {
+        let (release, problems) = (Fingerprint::of_bytes(b"model"), Fingerprint::of_bytes(b"x"));
+        let job = Job { release, format: Format::F32, settings: settings.clone(), parallel: 1, problems, questions: 1 };
+        job.recorded_settings()
+    };
+    // Runs with thinking don't mention it, so that older ones still fit.
+    let (on, mut off) = (recorded(&Settings::default()), recorded(&off));
+    assert!(on.get("thinking").is_none());
+    assert_eq!(off.as_object_mut().unwrap().remove("thinking"), Some(json!(false)));
+    assert_eq!(on, off);
+}
+
+#[test]
 fn seeds_are_fixed() {
     assert_eq!(seed("gsm8k-train-17", 0), 2_193_363_225);
     assert_eq!(seed("gsm8k-train-17", 1), 2_060_285_001);

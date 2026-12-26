@@ -13,7 +13,7 @@ use crate::analysis::compare::{per_problem, read_answers, AnswerInfo, Answers};
 use crate::context::Context;
 use crate::data::Manifest;
 use crate::fingerprint::Fingerprint;
-use crate::generate::{request_body, Settings};
+use crate::generate::{request_body, Answer, Settings};
 use crate::run::RunRecord;
 
 /// One answer: right or wrong in every scoring variant.
@@ -157,8 +157,9 @@ pub fn key(root: &Path, questions: &Fingerprint, ids: &mut dyn Iterator<Item = &
     Ok(path)
 }
 
-/// Runs the checkers. Returns the rows and what they printed (counts only).
-fn check(root: &Path, script: &str, answers: &Path, key: &Path) -> anyhow::Result<(Vec<Row>, String)> {
+/// Runs the checkers on a run's answers. Returns the rows and what they printed (counts only).
+fn check(ctx: &Context, run: &RunRecord, script: &str, key: &Path) -> anyhow::Result<(Vec<Row>, String)> {
+    let root = &ctx.root;
     let python = match std::env::var_os("ZEROGRAD_SCORE_PYTHON") {
         Some(p) => PathBuf::from(p),
         None if cfg!(windows) => root.join("tools/.venv-score/Scripts/python.exe"),
@@ -167,16 +168,34 @@ fn check(root: &Path, script: &str, answers: &Path, key: &Path) -> anyhow::Resul
     ensure!(python.is_file(), "no Python at {}; README.md says how to set up scoring", python.display());
     let tmp = tempfile::tempdir()?;
     let out = tmp.path().join("scores.jsonl");
+    let mut answers = ctx.runs_dir().join(&run.id).join("answers.jsonl");
+    let thinking = run.settings["thinking"] != false;
+    if !thinking {
+        // The mark that ends the thinking was already in the question's text. The
+        // checkers look for it in the answer, so it is put back.
+        let mut all = String::new();
+        for line in std::fs::read_to_string(&answers)?.lines() {
+            let mut a: Answer = serde_json::from_str(line)?;
+            a.text.insert_str(0, "</think>\n\n");
+            all += &(serde_json::to_string(&a)? + "\n");
+        }
+        answers = tmp.path().join("answers.jsonl");
+        std::fs::write(&answers, all)?;
+    }
     let r = Command::new(&python)
         .args(["-X", "utf8"])
         .arg(root.join("tools/score").join(script))
-        .args([answers, key, &out])
+        .args([&answers, key, &out])
         .output()
         .with_context(|| format!("running {}", python.display()))?;
     let (printed, errors) = (String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
     ensure!(r.status.success(), "tools/score/{script} failed: {}", errors.trim().lines().last().unwrap_or("no message"));
     let text = std::fs::read_to_string(&out)?;
-    let rows = text.lines().map(serde_json::from_str).collect::<Result<Vec<Row>, _>>()?;
+    let mut rows = text.lines().map(serde_json::from_str).collect::<Result<Vec<Row>, _>>()?;
+    if !thinking {
+        // `whole` would be judged with that mark in it, which the model didn't write.
+        rows.iter_mut().for_each(|r| r.right.retain(|variant, _| !variant.ends_with("whole")));
+    }
     Ok((rows, printed.trim().replace("\r\n", "\n")))
 }
 
@@ -193,7 +212,7 @@ pub fn retry(ctx: &Context, run: &str) -> anyhow::Result<Scores> {
     let Answers { run: record, answers, missing } = read_answers::<AnswerInfo>(ctx, run)?;
     ensure!(missing == 0, "{missing} answers are missing from {run}; finish it with --resume first");
     let (path, key) = key_of(ctx, &record, &answers)?;
-    let (rows, notes) = check(&ctx.root, "retry.py", &ctx.runs_dir().join(run).join("answers.jsonl"), &path)?;
+    let (rows, notes) = check(ctx, &record, "retry.py", &path)?;
     Ok(Scores { scorer: scorer(&ctx.root)?, key, notes, rows })
 }
 
@@ -216,7 +235,7 @@ pub fn score(ctx: &Context, run: &str, again: bool) -> anyhow::Result<Scored> {
     {
         return Ok(Scored { answers, scores, published });
     }
-    let (rows, notes) = check(&ctx.root, "score.py", &ctx.runs_dir().join(run).join("answers.jsonl"), &path)?;
+    let (rows, notes) = check(ctx, &record, "score.py", &path)?;
     save(ctx, run, &rows, &notes)?;
     Ok(Scored { answers, scores: Scores { scorer: current, key, notes, rows }, published })
 }
@@ -237,7 +256,7 @@ pub fn published(ctx: &Context, run: &RunRecord) -> anyhow::Result<Option<Publis
         ("sealed/gsm8k.jsonl", 2, Published { accuracy: 0.138, limit: None }),
         ("sealed/ifeval.jsonl", 2, Published { accuracy: 0.210, limit: None }),
     ];
-    if run.release != ctx.base.id || !crate::data::sealed_run(&ctx.root, run)? {
+    if run.release != ctx.base.id || run.settings["thinking"] == false || !crate::data::sealed_run(&ctx.root, run)? {
         return Ok(None);
     }
     let manifest = Manifest::load(&ctx.root)?;

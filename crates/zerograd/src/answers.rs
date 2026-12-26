@@ -66,6 +66,12 @@ pub fn part(ctx: &Context, run: &str, id: &str, sample: u32, from: usize, tokens
     Ok(Part { question, found: loop_in(&answer), start: from, end: n.min(from + tokens), answer })
 }
 
+/// `label` and `examples` put the question in front as it is with thinking turned on.
+fn with_thinking(run: &RunRecord) -> anyhow::Result<()> {
+    ensure!(run.settings["thinking"] != false, "{} has thinking turned off, which this doesn't support", run.id);
+    Ok(())
+}
+
 /// What `label` wrote.
 pub struct Labelled {
     pub file: PathBuf,
@@ -89,6 +95,7 @@ pub struct Labelled {
 /// `max_tokens`. Otherwise a few endless loops would decide every average.
 pub fn label(ctx: &Context, run: &str, after_loop: usize, max_tokens: usize) -> anyhow::Result<Labelled> {
     let all = open(ctx, run)?;
+    with_thinking(&all.run)?;
     let questions = questions(ctx, &all.run)?;
     let mut out = Labelled {
         file: ctx.runs_dir().join(run).join("texts.jsonl"),
@@ -160,6 +167,7 @@ pub struct Examples {
 pub fn examples(ctx: &Context, run: &str) -> anyhow::Result<Examples> {
     let all = open(ctx, run)?;
     ensure!(all.run.release == ctx.base.id, "{run} has answers of another model: training only uses those of the original model");
+    with_thinking(&all.run)?;
     let scores = crate::score::load(ctx, run)?.with_context(|| format!("score the run first: zerograd score {run}"))?;
     let questions = questions(ctx, &all.run)?;
     let mut out = Examples { file: ctx.runs_dir().join(run).join("examples.jsonl"), ..Default::default() };

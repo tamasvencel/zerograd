@@ -59,6 +59,19 @@ fn stopping_loops_reaches_kaggle() {
 }
 
 #[test]
+fn turning_thinking_off_reaches_kaggle() {
+    let t = with_source();
+    let (code, out) = common::cli(&t, &["job", "make", "generate", "base", "--problems", "problems.jsonl", "--no-thinking"]);
+    assert_eq!(code, 0, "{out}");
+    let run = std::fs::read_dir(t.ctx.runs_dir()).unwrap().next().unwrap().unwrap().path();
+    let read = |name: &str| serde_json::from_slice::<serde_json::Value>(&std::fs::read(run.join(name)).unwrap()).unwrap();
+    assert_eq!(read("run.json")["settings"]["thinking"], false);
+    assert!(read("job/spec.json")["command"].as_array().unwrap().contains(&"--no-thinking".into()));
+    // The author of the edits doesn't learn of it here.
+    assert!(!common::cli(&t, &["generate", "--help"]).1.contains("no-thinking"));
+}
+
+#[test]
 fn penalty_sees_the_whole_answer_and_no_more() {
     let t = with_source();
     let spec = make_job(&t, "base", None).unwrap();

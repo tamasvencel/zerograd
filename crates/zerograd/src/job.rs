@@ -150,6 +150,9 @@ pub fn make(
             if s.stop_loops.is_some() {
                 command.push(text("--stop-loops"));
             }
+            if !s.thinking {
+                command.push(text("--no-thinking"));
+            }
             command.push(text("--resume"));
             total = plan.problems.len() * s.samples as usize;
             settings = plan.job.recorded_settings();

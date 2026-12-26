@@ -73,3 +73,17 @@ fn the_largest_column_can_be_beside_the_main_direction() {
     let d = &compare_edits(&t.ctx, &a.id, &t.ctx.base.id).unwrap().a[0];
     assert!((d.share - 32.0 / 41.0).abs() < 1e-9 && (d.vector[1].abs() - 1.0).abs() < 1e-6, "{} {:?}", d.share, d.vector);
 }
+
+#[test]
+fn tensors_that_read_are_compared_by_what_they_read() {
+    // Every row of both tensors is the same direction, so scaling any row changes it along that one.
+    let values: Vec<f32> = (0..ROWS * COLS).map(|k| (k % COLS) as f32 - 4.0).collect();
+    let tensors: Vec<_> = [0, 1].map(|l| (full(&format!("layers.{l}.mlp.up_proj")), vec![ROWS, COLS], values.clone())).into();
+    let t = common::project(&tensors);
+    let a = apply(&t, "a", &["scale layers.0.mlp.up_proj[2, :] by 0.5"]);
+    let b = apply(&t, "b", &["scale layers.1.mlp.up_proj[7, :] by 2"]);
+    let c = compare_edits(&t.ctx, &a.id, &b.id).unwrap();
+    assert_eq!(c.a[0].vector.len(), COLS);
+    let (tensor, cosine) = closest(&c.a[0], &c.b).unwrap();
+    assert!(tensor == "layers.1.mlp.up_proj" && (cosine - 1.0).abs() < 1e-9, "{tensor} {cosine}");
+}
