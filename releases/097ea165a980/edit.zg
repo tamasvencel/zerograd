@@ -1,0 +1,93 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# A helper for one recording, NOT a model to use. It prepares a clock in a DeltaNet head of layer 22 that
+# should limit the length of the thinking. The clock needs something that is always on. Position 0 of the
+# residual stream is negative before the last MLP; this measures whether that also holds around layer 22 and at
+# the tokens <think> and </think>. Same three neurons as in probe-size.zg, here in layers 21, 22 and 23:
+# 3581 is only a column that is exactly position 0, 3582 gives x*x if x is positive, 3583 gives x*x if x is
+# negative (x = position 0 after the norm in front of the MLP). They write 0.001 of that, so they disturb nothing.
+
+fill layers.21.mlp.down_proj[:, 3581:3584] = 0.0
+why: three neurons for measuring, they must not write anything else
+
+fill layers.21.mlp.gate_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+fill layers.21.mlp.up_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+set layers.21.mlp.gate_proj[3582, 0] = 1.0
+why: opens when position 0 is positive
+
+set layers.21.mlp.up_proj[3582, 0] = 1.0
+why: reads position 0
+
+set layers.21.mlp.down_proj[1, 3582] = 0.001
+why: a very small output, only so that contrib can show the activation
+
+set layers.21.mlp.gate_proj[3583, 0] = -1.0
+why: opens when position 0 is negative
+
+set layers.21.mlp.up_proj[3583, 0] = -1.0
+why: reads position 0, turned round
+
+set layers.21.mlp.down_proj[2, 3583] = 0.001
+why: a very small output, only so that contrib can show the activation
+
+fill layers.22.mlp.down_proj[:, 3581:3584] = 0.0
+why: three neurons for measuring, they must not write anything else
+
+fill layers.22.mlp.gate_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+fill layers.22.mlp.up_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+set layers.22.mlp.gate_proj[3582, 0] = 1.0
+why: opens when position 0 is positive
+
+set layers.22.mlp.up_proj[3582, 0] = 1.0
+why: reads position 0
+
+set layers.22.mlp.down_proj[1, 3582] = 0.001
+why: a very small output, only so that contrib can show the activation
+
+set layers.22.mlp.gate_proj[3583, 0] = -1.0
+why: opens when position 0 is negative
+
+set layers.22.mlp.up_proj[3583, 0] = -1.0
+why: reads position 0, turned round
+
+set layers.22.mlp.down_proj[2, 3583] = 0.001
+why: a very small output, only so that contrib can show the activation
+
+fill layers.23.mlp.down_proj[:, 3581:3584] = 0.0
+why: three neurons for measuring, they must not write anything else
+
+fill layers.23.mlp.gate_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+fill layers.23.mlp.up_proj[3581:3584, :] = 0.0
+why: they must not read anything else
+
+set layers.23.mlp.down_proj[0, 3581] = 1.0
+why: column 3581 is exactly position 0, as a vector for contrib; this neuron itself is always 0
+
+set layers.23.mlp.gate_proj[3582, 0] = 1.0
+why: opens when position 0 is positive
+
+set layers.23.mlp.up_proj[3582, 0] = 1.0
+why: reads position 0
+
+set layers.23.mlp.down_proj[1, 3582] = 0.001
+why: a very small output, only so that contrib can show the activation
+
+set layers.23.mlp.gate_proj[3583, 0] = -1.0
+why: opens when position 0 is negative
+
+set layers.23.mlp.up_proj[3583, 0] = -1.0
+why: reads position 0, turned round
+
+set layers.23.mlp.down_proj[2, 3583] = 0.001
+why: a very small output, only so that contrib can show the activation

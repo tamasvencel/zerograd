@@ -1,0 +1,18 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# A helper, NOT a model to use and never run: it only puts measured directions into columns, so that `inspect` can
+# print their numbers. What a head or a neuron reads can only be typed, not added.
+# First version (release 88edc90cb615), before layer 22, columns of layers.23.mlp.down_proj:
+#   3581 line ends (new_lf_minus_new_in + rep_lf_minus_rep_in, strength 2.65 each), 3582 <think> (6.833),
+#   3583 </think> (5.19), both minus all other tokens.
+# This version: after layer 22, column 3581 the line end right after <think>, minus all other tokens.
+
+vector firstlf = measured "20261225-085012-record-097ea165a980/first_lf_minus_other.residual.L22" sha256:2227eaea337426bc5024bd6e16624bff12c2c907e62a4ae271abf76f8fcdcacb
+why: the line end right after <think> minus all other tokens
+
+fill layers.23.mlp.down_proj[:, 3581] = 0.0
+why: an empty column to hold the direction
+
+add firstlf to layers.23.mlp.down_proj columns [3581] strength 7.425
+why: the measured size, so the numbers are in units of the residual stream

@@ -1,0 +1,32 @@
+{
+  "id": "20261225-085012-record-097ea165a980",
+  "kind": "record",
+  "release": "sha256:097ea165a9806174c26c0f67dce1304d1dde022f69b23761f26093bc6f93c12f",
+  "llama_cpp": "1c2adc75f619d05efc5d49ce08eaaa96272ebfa2",
+  "format": "f32",
+  "settings": {
+    "layers": [
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "points": [
+      "mlp_out",
+      "neurons",
+      "residual"
+    ],
+    "sample": 256,
+    "seed": 1,
+    "texts": 10
+  },
+  "inputs": {
+    "texts": "sha256:eb7b7061d776f624e8f0e812bacaaae6fd255cc3c368372b2c33605b8aff019d"
+  },
+  "outputs": {
+    "record.safetensors": "sha256:1808df6f331322fe8219062f1d02b2b93e2510594a078b3b46a59d101755b04d"
+  },
+  "started": "2026-12-25T08:50:12Z",
+  "finished": "2026-12-25T08:54:42Z"
+}

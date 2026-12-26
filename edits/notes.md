@@ -1,6 +1,112 @@
 # Notes of the weight author
 
-## Start here (after session 3, 2026-12-24)
+## START HERE (after session 4, 2026-12-25 and 2026-12-26)
+- Nothing is running. 24 of 50 practice runs used. 6 are reserved by the owner's rules (3 for set 2, 3 for the damage
+  check), so 20 are free for trying things. The session ended because the owner asked for it.
+- BEST EDIT SO FAR by those rules: clock-2500.zg, release 7477163ba2c2, 60.9 % right and 26.6 % loops on e2. But
+  calm-channel (60.9 / 29.7), less-sure (59.4 / 26.6) and loop-exit (57.8 / 17.2) differ from it only by chance. The
+  rules want the best edit written here again after practice run 25.
+- What session 4 found:
+  1. The clock works: one rebuilt DeltaNet head can count time and end the thinking after a set number of tokens. It
+     didn't bring more right answers, because the loops moved into the final answer.
+  2. The final answer is the weak place now: the model doubts and re-derives there, often with the right number on
+     the page already, and doesn't write its \boxed{}.
+  3. The first try to force a result (deadline.zg) failed badly: 25.0 % right, 59.4 % loops. Causes below. One of them
+     matters for every later edit: head 2 of layer 22 is very likely needed for calculating. Don't touch it.
+- NEXT STEPS, in this order:
+  1. "Surer words" on the clock, needs no new head: parent sha256:7477163ba2c2, `scale norm[1:1024] by 1.65` (all word
+     scores about x1.5). Run it AND the clock itself on g1.jsonl (256 questions, 2 runs), then `compare`. My guess
+     (not tested): fewer slips in calculations, perhaps more loops.
+  2. A better deadline for the final answer, see "Why the deadline failed" and the three repairs there.
+  3. When an edit is clearly ahead on g1: damage check (damage.jsonl is ready), then set 2:
+     zerograd pick --count 512 --seed 2 --without <p1, e1, e2, f1, g1> --out edits/set2.jsonl
+     The base has never run on e2 or g1, so there is no fair number for it yet; set 2 will give it.
+- The computer ran low on memory twice in this session, and Claude Code stopped runs 22 and 24. Both were finished with
+  --resume, which costs no new practice run.
+
+## Session 4 in detail
+- edits/README.md now has "How the final edit is chosen" (rules of the owner): more RIGHT answers win, then fewer
+  loops, then fewer changed weights. Set 2 (512 new questions, seed 2) confirms.
+- Facts found by reading (free): sampling is temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5 (`run show`).
+  The penalty makes used words less likely, so odd fresh words slip in ("Three miles" for "Two miles").
+  After </think> the model writes a clean derivation of its own, even when the thinking was a mess (less-sure,
+  precalculus-160: 17000 confused tokens, then a clean right answer). In end-unsure 6 questions got </think> as the very first
+  token (4404, 5570, 7122, 7018, 449, 6728): 5 of 6 right, 200-500 tokens. I concluded that little or no thinking may
+  cost little; run 22 below speaks against it.
+- PLAN: a hand-made CLOCK that limits the length of the thinking. One DeltaNet head of layer 22 (head 9, very short
+  memory, so cheap to lose) gets new rows: at <think> it stores a large value that only decays (time constant set by
+  dt_bias[9]); a second value is rewritten at every token. The head's output norm compares the two, so the second one
+  comes through only after about 6.4 time constants. Its column then writes </think> at line ends. At </think>
+  the large value is stored again, so the answer isn't pushed. Variant "skip": only </think> resets the clock, so
+  the push is there from the start and the model answers without thinking.
+- g1.jsonl: 256 new questions (seed 3, without p1, e1, e2, f1), the bigger tuning set. One run costs the same
+  whatever its size, so use it for everything that ends quickly.
+- Run 21 = recording of k1.jsonl (labels think_tok, first_lf, end_tok, after_end, end_lf, other, mess) with
+  probe-clock.zg (097ea165a980), layers 19-23. Result: position 0 is NOT on everywhere. After the norm it is about -14
+  in ordinary text, -14 at </think>, -11 at line ends, but only -0.3 at <think> and -3 at the line end right after it.
+  So minus position 0 works as a threshold everywhere except at those two, where it makes them easy to recognise.
+  Before layer 22, </think> differs from other tokens by 5.2, <think> by 6.8 (cosine between them 0.33), line ends
+  by 5.1 (cosine 0.17 with </think>). vec.zg is a helper that puts such vectors into columns to read their numbers.
+- skip-one.zg (5f1fdd87e4cf, from base): neuron 23/3583 recognises the line end right after <think> and writes </think>
+  there, so the model answers without thinking. Run 22 = 256 questions of g1 (20261225-090112-generate-5f1fdd87e4cf).
+  (Stopped once by low memory, finished with --resume on 2026-12-26.) RESULT on g1 (256 questions):
+  46.9 % right (40.6-52.7), 50.4 % loops (44.5-56.6). The neuron works: </think> is the first token in all six answers I read.
+  In half of the answers the model falls into "But wait, the question might be asking ..." inside the written
+  solution and loops there. 127 answers finished (mostly 200-1000 tokens; of the first 50, GSM8K only, 32 right),
+  128 cut (of the first 50, 16 right). It looks as if the thinking is worth a lot (edits that think: 57-61 % on e2), but
+  that is not a fair comparison: other questions, and skip-one comes from the base, without the loop edits.
+  So: limit the thinking rather than remove it. And doubt inside the final answer is a failure of its own.
+- clock-2500.zg (parent less-sure), applied on 2026-12-26 = release 7477163ba2c2. Run 23 = on e2
+  (20261226-144001-generate-7477163ba2c2): 60.9 % right (48-73), 26.6 % loops, the same as its parent less-sure
+  (59.4 % / 26.6 %). BUT THE CLOCK WORKS: </think> comes about 2550 to 2950 tokens after <think>, and again 4070 and
+  4390 tokens after the first </think> (measured in 1159 and number_theory-109). The loops only moved: nearly all of
+  them are now in the final answer, which goes on doubting ("Let's look at the wording again"), often with the right
+  number on the page already (1159: 285, 5239: 1). Natural answers end with "\n\n\boxed{...}<|im_end|>".
+- deadline.zg = release d73b59be2454 (parent clock-2500): a second clock in head 2 of layer 22, for the final answer.
+  Plan: about 2100 to 2700 tokens after </think> it writes "\" at line ends (so that \boxed{...} follows) and lifts the
+  end token a little. Token ids: "\" 59, <|im_end|> 248046 (checked with lens).
+  RESULT, run 24 on e2 (20261226-152713-generate-d73b59be2454): 25.0 % right (14-36), 59.4 % loops (47-72). Against the
+  clock without it: right -35.9 points (-47 to -25), loops +32.8 (+20 to +45). Certainly worse. DON'T USE IT.
+- WHY THE DEADLINE FAILED (all from reading answers):
+  a. "\" is the wrong word. After it the model mostly doesn't write "boxed". Of nine loops I read, four are endless
+     lines with a single "\" (429, 313, 3720, 1045), three repeat another command ("\#" 5239, "\implies" 547,
+     "\end{document>" 605), one repeats \boxed{2} without ending (461), one is an ordinary loop (1459).
+  b. It comes too early, already in the thinking: 5959 has a "\" line right before </think> at about 2950 tokens, and
+     2568 thinks in "\text{...}" lines until about 5300. At line ends the push for "\" is stronger than the one for
+     </think>, so it even keeps the thinking from ending. The value stored at <think> should have lasted 3200 tokens or more.
+  c. Head 2 is very likely needed for calculating. Sums are wrong long before any deadline: 16+12+14 = 32 (5959),
+     20+24 = 40 (7018), 2300 x 0.8 = 1040 (429, several times). The clock, with head 2 intact, has all three questions
+     right. I had picked head 2 only because its memory is short; head 9 showed no such harm.
+  REPAIRS for a next try:
+  a. Don't push one word. Record line ends right before a natural \boxed{...} against other line ends of the answer
+     (1 practice run) and write that whole direction. Or add a second push for "boxed" right after "\".
+  b. Make the push weaker than the one for </think>, and the value at <think> much larger or the time longer.
+  c. Choose the head with a free check first: `align embed_tokens/row/<digit> layers.22.linear_attn.out_proj --top 40`
+     shows which columns write digits (head h = columns 128h to 128h+127; digits are probably tokens 15 to 24, check
+     with lens). Take a head that isn't among them, or one in layer 20 or 21 (run 21 recorded layers 19-23, so
+     `mean-diff` can measure the directions there for free).
+  Any deadline would also cut other long answers, for example a long story: look at that in the damage check and tell
+  the owner.
+- IDEA "mode signal": in a head built like that, dimension 0 is on during the final answer and dimension 2 during the
+  thinking. With their gates open one could push the doubt words down only in the answer.
+- Mistakes I saw in finished wrong answers: slips in counting (605: "less than 15" stops at 13), a given number not used
+  (2341), a question misread (6463). Surer words may help with the first kind, not with the others.
+- About the clock: dt_bias[9] of layer 22 sets the length of the thinking. -5.0 = time constant 400 tokens, measured
+  end of thinking 2550 to 2950 tokens; -5.6875 = 800 and -6.375 = 1600 would be about 2 and 4 times as long (not tried).
+- IDEA "surer words": `scale` the gains norm[1:1024] by 1.5 = all word scores about x1.38 (they are stored as w and
+  applied as 1+w; x1.65 -> about 1.5, x2.3 -> about 2). Same effect as a lower temperature AND a weaker presence
+  penalty. In the thinking it could bring more loops, but for short or skipped thinking it may bring right answers.
+  Written and checked: skip-sharp.zg (skip-one + x2.3 = scores doubled). Not applied, and not worth a run any more:
+  put the same line on clock-2500 instead (next step 1).
+- damage.jsonl: the 40 everyday requests for the owner's damage check (d01 to d40, no maths). Not used yet.
+- Tool facts of this session: `align --top` allows at most 40. `inspect` can't print conv1d (3 dimensions).
+  `record` reports only the first wrong span, so count tokens with one text per file. `answers` and `score` refuse
+  unfinished runs. `generate --max-minutes N` stops cleanly, --resume goes on.
+- New files: g1.jsonl (questions), damage.jsonl (everyday requests), k1.jsonl (texts of run 21), skip-one.zg, skip-sharp.zg,
+  clock-2500.zg, deadline.zg (failed); helpers probe-clock.zg and vec.zg (prints measured directions as columns); k0, c0, t0.jsonl = scratch for counting tokens (c0 and t0 held
+  old format tests before, I overwrote them).
+
+## State after session 3 (2026-12-24), older. Its next steps are replaced by the list at the top; f1 by set 2.
 - Goal, as I understand it (the tools don't say it outright): on the owner's 400 practice answers (run
   20261222-191811) the base model loops in 90.0 % and only 9.8 % are right. So: make it stop thinking and
   answer, without breaking its maths. `compare` reports both numbers.
@@ -61,6 +167,9 @@
 | less-sure: end-channel, 23/19 writes -6 into position 0 | 7ba348a01b6e | 26.6 % (16-38) | 59.4 % (47-70) |
 | end-unsure: end-wait, 23/19 writes -6 into position 0 | dc681bec4dd2 | 10.9 % (5-19) | 50.0 % (38-62) |
 | loop-exit: less-sure, 23/19 also writes </think> 0.5 | 120b81139cc9 | 17.2 % (9-27) | 57.8 % (45-70) |
+| clock-2500: less-sure, head 22/9 ends the thinking after about 2500 tokens | 7477163ba2c2 | 26.6 % (16-38) | 60.9 % (48-73) |
+| deadline: clock-2500, head 22/2 pushes "\" late in the answer (FAILED) | d73b59be2454 | 59.4 % (47-72) | 25.0 % (14-36) |
+On g1.jsonl (256 other questions, don't compare directly): skip-one, 5f1fdd87e4cf, 50.4 % loops (45-57), 46.9 % right (41-53).
 "Loops" counts answers cut off for repeating plus those that hit the token limit.
 Compared question by question: end-wait has fewer loops than end-150 for sure (-12.5 points, -23 to -3).
 All differences between end-wait, end-channel, calm-channel and messy-end are within chance.
@@ -183,3 +292,4 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
 - New: this computer's GPU can be used, see "Speed" in edits/README.md. The run of loop-breaker was stopped with 12 of 16 answers and can go on with `--resume`.
 - Session 2: "Start the session." and, while the probe-size recording was running: "Finish the current test, then write your notes and end the session. Don't start another test."
 - Session 3: "Start the session. Little usage is left, so update your notes after every step.", "Memory is free again. Go on." and, while the resumed loop-exit run was going: "Finish the current test, then write your notes and end the session. Don't start another test."
+- Session 4: "Start the session.", "Go on" and, after the deadline test (run 24) had been stopped by low memory: "Go on. Finish the current test, then write your notes and end the session. Don't start another test."
