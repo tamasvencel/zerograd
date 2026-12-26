@@ -113,7 +113,7 @@ A laptop's processor writes about 10 to 30 tokens per second. With an NVIDIA GPU
 | `data/` | the practice and test questions (only their list is in git) |
 | `releases/` | the saved patches and their records |
 | `author/` | the locked-down session in which Claude writes weights |
-| `kaggle/`, `tools/` | scripts for Kaggle, and for comparing with the official Qwen code |
+| `kaggle/`, `tools/` | scripts for Kaggle, for the tables and charts of the results, and for comparing with the official Qwen code |
 | `docs/` | the design, the plans and the results |
 | `spikes/` | early experiments that settled the technical choices |
 | `vendor/` | a slightly patched copy of `llama-cpp-4` (MIT or Apache 2.0) |

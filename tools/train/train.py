@@ -597,7 +597,7 @@ def main(argv=None):
     if setting["way"] not in KIND or setting["form"] not in ("free", "direction"):
         sys.exit(f"unknown way or form in {setting}")
     settings = {**setting, "limit_steps": args.limit_steps, "examples_file": sha256(args.examples), "places_file": sha256(folder / setting["places"]),
-                "groups_file": sha256(folder / setting["groups"]) if setting["groups"] else None, "train_py": sha256(__file__)}
+                "groups_file": sha256(folder / setting["groups"]) if setting.get("groups") else None, "train_py": sha256(__file__)}
     out.mkdir(parents=True, exist_ok=True)
     log = out / f"{args.name}.json"
     if log.exists():
