@@ -1,0 +1,28 @@
+parent: base
+author: claude-opus-5-6, effort max
+
+# HELPER, not a model to use. Puts measured directions into columns of the last MLP, so that `inspect` can print
+# their numbers. They become a row of in_proj_qkv in clock-once.zg: the switch between thinking and final answer.
+# Column 3581: line break after </think> minus the first line end of the thinking (both write the clock's slot 1).
+# Columns 3582 and 3583: the same two places minus all other tokens, to read their position 0.
+
+vector switch = measured "20261225-085012-record-097ea165a980/after_end_minus_first_lf.residual.L21" sha256:16d30917d5ddb630827b3adf80d154b2cda8d3bb668da838a74ffe36fa65cfe8
+why: positive after </think>, negative at the first line end of the thinking
+
+vector firstlf = measured "20261225-085012-record-097ea165a980/first_lf_minus_other.residual.L21" sha256:5208c80d2d8040acb19dfe4beb3bd42eb7809bb3cbb7baa2e0d9e687527ba753
+why: the first line end of the thinking minus all other tokens
+
+vector afterend = measured "20261225-085012-record-097ea165a980/after_end_minus_other.residual.L21" sha256:f179db851a7fa1d152eb904ff9badb553baddc8f2d30287efdcbbd44be9ad84a
+why: the line break after </think> minus all other tokens
+
+fill layers.23.mlp.down_proj[:, 3581:3584] = 0.0
+why: three empty columns to hold the directions
+
+add switch to layers.23.mlp.down_proj columns [3581] strength 6.822
+why: its measured size, so the numbers are in units of the residual stream
+
+add firstlf to layers.23.mlp.down_proj columns [3582] strength 7.138
+why: its measured size
+
+add afterend to layers.23.mlp.down_proj columns [3583] strength 5.964
+why: its measured size

@@ -1,0 +1,13 @@
+parent: sha256:7477163ba2c2
+author: claude-opus-5-6, effort max
+
+# The clock (60.9 % right, 26.6 % loops on e2), but the model is surer of its words.
+# The answers are drawn with temperature 0.6 and a presence penalty of 1.5 on every word that was already used. In
+# maths the same words, numbers and signs have to come again and again, so the penalty pushes the model towards fresh,
+# wrong ones: "30 peaches" and "minutes/pineapple" for peanuts (5239), "Three miles" for "Two miles".
+# 1.5 times larger word scores act like temperature 0.4 and a penalty of 1.0.
+# Exact repeats stay less sure than in the original model, because less-sure (neuron 23/19 into position 0) halves
+# the scores there: 1.5 * 0.5 = 0.75.
+
+scale norm[1:1024] by 1.65
+why: the gains are used as 1 + w with w about 3.3, so 4.3 becomes about 6.4 and all word scores grow by half; position 0 stays, because it only controls the size

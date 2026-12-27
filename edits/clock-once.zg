@@ -1,0 +1,64 @@
+parent: sha256:6987882ea4cd
+author: claude-opus-5-6, effort max
+
+# clock-calm.zg, but the final answer is given only once.
+# Damage check of 2026-12-27: in 5 of 40 everyday answers (clock-2500: 7, base: 0) the model writes </think> again, mostly
+# right after a complete answer, and then gives the whole answer a second time. Cause: end-channel.zg made value 1692
+# of this block write </think> 0.5 stronger. That channel is on where a text naturally ends: in the thinking this should lead
+# to </think>, but in the final answer to the end token. Measured at the end of a solution inside the answer
+# (20261227-123736-record-6987882ea4cd against the base): 0.82 units too much along </think>.
+# So the push has to go in the final answer only. For that the clock head needs a mark that really tells the answer from the
+# thinking. The mark of clock-calm.zg never worked (same recording: the calm voice is added equally in both, +2.2), because
+# the line end right after <think> writes slot 1 again and wipes it. The last write before the text is always the line
+# break after the tag: "\n" after <think>, "\n\n" after </think>. The new row tells exactly these two apart.
+
+vector calm = measured "20261224-115948-record-base/ans_lf_minus_think_lf.residual.L22" sha256:c9e25379e143b2330481f6d73cde86d97300f6fcaf175a3ae67b8c3ac2a48058
+why: the voice of the final answer, as in clock-calm.zg
+
+vector endthink = measured "20261224-132215-record-17f93b12b35e/rep_lf_minus_rep_in.residual.L23" sha256:84b7ab31c1a5a5fa6cb3af108d39f5bb6c6fb111732a66b36d3d6392a0a3db4f
+why: the direction of </think> after the last layer (cosine 0.9995 with its embed_tokens row)
+
+set layers.22.linear_attn.in_proj_qkv[5250, 0:512] = [
+  2.5, 0.24, -0.26, 0.29, -0.16, -0.26, 0.61, -0.55, -0.03, 0.67, 0.49, -0.32, 0.04, 0.52, -0.10, 0.13,
+  0.53, 0.24, -0.16, -0.27, -0.26, -0.18, -0.10, -0.39, 0.30, 0.03, 0.24, -0.34, 0.62, -0.24, -0.34, -0.35,
+  -0.26, -0.40, 0.08, 0.09, -0.03, -0.02, -0.66, -0.14, 0.31, -0.32, -0.20, 0.16, -0.19, -0.17, -0.01, 0.25,
+  0.20, -0.19, 0.27, -0.06, 0.06, 0.48, -0.24, 0.18, 0.22, 0.05, -0.07, 0.22, 0.0, 0.45, 0.24, -0.13,
+  -0.82, -0.08, 0.12, 0.35, -0.01, -0.01, 0.13, 0.08, -0.08, -0.21, 0.17, -0.02, -0.10, 0.18, 0.02, 0.09,
+  0.03, 0.18, -0.11, -0.29, 0.10, 0.15, -0.36, -0.12, -0.11, 0.30, -0.03, -0.58, 0.44, -0.16, 0.22, 0.31,
+  -0.24, -0.17, 0.22, -0.27, -0.01, 0.17, -0.01, 0.29, -0.43, -0.17, -0.01, 0.15, 0.14, -0.12, 0.13, 0.0,
+  0.01, -0.10, -0.06, 0.20, -0.16, 0.29, 0.67, 0.04, -0.23, -0.26, 0.02, -0.30, 0.43, -0.16, -0.03, -0.59,
+  -0.01, 0.05, 0.23, -0.39, -0.30, 0.22, 0.21, -0.06, -0.18, 0.0, 0.24, -0.11, 0.18, -0.13, -0.18, -0.19,
+  0.19, -0.16, 0.10, 0.19, 0.51, 0.08, 0.07, 0.19, 0.10, -0.15, 0.22, 0.04, -0.11, -0.08, 0.03, 0.03,
+  0.06, 0.09, 0.24, 0.24, -0.14, 0.04, 0.02, 0.42, -0.26, -0.10, -0.18, 0.14, -0.17, -0.04, -0.27, 0.48,
+  0.13, 0.22, -0.25, 0.32, -0.05, -0.20, 0.17, -0.48, -0.23, 0.09, -0.15, -0.20, -0.21, 0.03, 0.03, 0.04,
+  0.28, -0.01, 0.13, 0.14, -0.19, 0.26, 0.26, -0.24, 0.14, 0.09, 0.32, -0.06, 0.16, -0.21, -0.03, -0.13,
+  0.03, 0.33, -0.07, 0.06, 0.26, -0.18, 0.08, 0.05, -0.08, 0.05, 0.19, -0.39, 0.23, 0.32, 0.04, -0.01,
+  -0.03, 0.26, -0.19, 0.17, 0.17, -0.45, 0.16, -0.15, 0.13, 0.14, 0.37, -0.19, 0.04, -0.08, 0.11, 0.19,
+  0.05, 0.07, 0.24, 0.19, 0.20, -0.07, -0.23, 0.07, -0.18, -0.13, -0.18, 0.15, 0.14, 0.02, 0.03, 0.32,
+  0.24, -0.05, 0.41, 0.09, -0.05, 0.23, 0.19, -0.26, -0.10, 0.24, -0.01, 0.36, 0.14, 0.21, -0.44, 0.13,
+  -0.17, 0.06, -0.01, 0.04, 0.28, 0.46, 0.08, -0.27, -0.24, 0.02, 0.05, 0.20, 0.14, 0.38, 0.24, -0.19,
+  0.08, 0.23, 0.03, -0.26, -0.03, -0.54, 0.22, 0.31, -0.18, 0.29, 0.20, 0.22, -0.05, -0.09, 0.06, 0.37,
+  0.67, -0.07, 0.06, -0.03, -0.36, -0.07, 0.08, -0.11, -0.06, 0.12, 0.0, 0.04, 0.13, -0.17, -0.23, 0.0,
+  -0.15, 0.41, 0.04, 0.06, -0.10, -0.32, 0.17, 0.09, 0.14, -0.25, 0.20, -0.14, 0.07, -0.27, 0.21, -0.38,
+  0.31, 0.0, 0.0, 0.07, 0.23, 0.29, 0.30, 0.11, 0.06, -0.37, 0.04, -0.05, 0.0, -0.08, 0.02, 0.06,
+  -0.04, 0.41, -0.06, 0.04, 0.11, 0.07, -0.07, 0.12, -0.03, 0.20, 0.05, -0.04, 0.0, 0.30, 0.20, -0.07,
+  0.0, -0.11, 0.18, 0.32, -0.26, 0.36, -0.10, 0.07, 0.05, 0.24, 0.15, 0.27, -0.08, 0.41, 0.0, -0.10,
+  0.02, 0.34, -0.03, -0.06, -0.10, -0.04, 0.01, 0.46, 0.36, 0.16, 0.01, 0.02, 0.26, 0.0, -0.04, -0.06,
+  -0.01, 0.28, -0.47, 0.02, -0.20, -0.22, -0.09, 0.21, 0.03, -0.09, -0.01, -0.02, -0.36, 0.16, -0.02, -0.21,
+  0.19, 0.10, 0.34, -0.10, 0.12, 0.01, -0.01, 0.18, -0.21, 0.11, 0.01, -0.02, 0.28, 0.01, -0.15, 0.26,
+  0.39, -0.27, -0.01, 0.14, -0.03, -0.03, 0.27, -0.02, 0.0, -0.24, 0.19, 0.25, -0.10, 0.28, -0.04, 0.57,
+  -0.09, 0.19, 0.08, 0.16, -0.01, -0.30, 0.15, -0.20, 0.21, -0.23, 0.09, 0.02, 0.12, 0.09, -0.03, -0.17,
+  0.16, 0.07, -0.36, -0.10, -0.26, -0.03, 0.08, 0.04, -0.09, -0.34, 0.14, -0.29, -0.25, -0.17, 0.06, 0.0,
+  0.06, 0.03, 0.17, 0.20, 0.09, -0.03, 0.08, -0.29, -0.22, 0.26, -0.09, -0.49, 0.14, -0.20, 0.03, -0.18,
+  0.07, -0.05, -0.21, 0.01, -0.02, -0.01, 0.08, -0.21, -0.33, -0.16, 0.03, -0.01, 0.09, -0.16, -0.12, 0.10
+]
+why: value dimension 2 becomes the mark of the final answer: the line break after </think> minus the first line end of the thinking (20261225-085012, layer 21, first 512 numbers, read with vec2.zg); ordinary line ends don't match it (cosine 0.00) and <think> is on the other side (-0.34); 2.5 at position 0 is the threshold, because position 0 is about -14 in ordinary text and about -7 at that line break
+
+fill layers.22.linear_attn.out_proj[:, 1154] = 0.0
+why: the old output of dimension 2, meant to cancel the calm voice in the thinking, had no effect
+
+add calm to layers.22.linear_attn.out_proj columns [1154] strength 0.0069
+why: with the mark on, dimension 0 has only about a third of its size in the answer; this keeps the calm voice there at the tested 2.2 units
+
+add endthink to layers.22.linear_attn.out_proj columns [1154] strength -0.008
+why: about -1.8 units of </think> at line ends of the final answer: takes back the 0.8 to 2 units of end-channel.zg there; when the clock runs out, the mark has faded and the clock can still restart a stuck answer

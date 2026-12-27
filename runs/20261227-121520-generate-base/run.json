@@ -1,0 +1,44 @@
+{
+  "id": "20261227-121520-generate-base",
+  "kind": "generate",
+  "release": "sha256:4a3c1efa6507765793f036924f8d001c4f8f77720ee112fe41d961f5ebe0abb4",
+  "llama_cpp": "1c2adc75f619d05efc5d49ce08eaaa96272ebfa2",
+  "format": "f32",
+  "settings": {
+    "backend_sampling": true,
+    "cache_prompt": false,
+    "min_p": 0.0,
+    "n_predict": 32768,
+    "parallel": 8,
+    "presence_penalty": 1.5,
+    "questions": 40,
+    "repeat_last_n": 33280,
+    "repeat_penalty": 1.0,
+    "return_tokens": true,
+    "samplers": [
+      "penalties",
+      "temperature",
+      "top_k",
+      "top_p"
+    ],
+    "samples": 1,
+    "stop_loops": [
+      16,
+      2048,
+      0.9
+    ],
+    "stream": true,
+    "temperature": 0.6,
+    "top_k": 20,
+    "top_p": 0.95
+  },
+  "inputs": {
+    "problems": "sha256:a94dcf3e976f7a779dbe0af27b3043a29685f9c1dff0b2c2a018c8078aadf638"
+  },
+  "outputs": {
+    "answers.jsonl": "sha256:4a4503ad3b52eeed7a2291167ebe642e7054e20da1c8f35d20bddb50af7ec72e",
+    "problems.jsonl": "sha256:a94dcf3e976f7a779dbe0af27b3043a29685f9c1dff0b2c2a018c8078aadf638"
+  },
+  "started": "2026-12-27T12:15:20Z",
+  "finished": "2026-12-27T12:28:30Z"
+}

@@ -1,0 +1,100 @@
+parent: sha256:7477163ba2c2
+author: claude-opus-5-6, effort max
+
+# The final answer keeps the voice of a final answer.
+# With the clock the thinking ends in time, but in the hard questions the final answer slips back into the doubting
+# voice of the thinking ("Let's re-examine the problem", "However, ...") and loops there; even a finished \boxed{35}
+# is then repeated instead of being followed by the end token (6728). The recording 20261224-115948 measured this
+# voice: the same solutions at line ends, once after </think> and once inside the thinking. The difference ("calm",
+# size 1.54) makes "Wait", "Maybe", "probably", "I" less likely. calm-channel.zg added it in the thinking, without
+# effect. Here the clock head of layer 22 adds it at every line end of the final answer, and only there.
+# How the head knows that it is in the answer: slot 1 of the clock is written at <think> (and the line end after it) and
+# at </think>. A new value dimension 2 is on only at <think>, so it marks the thinking, and </think> clears it. In
+# the answer dimension 0 is then alone and at full size (after the head's norm), in the thinking dimension 2 cancels it.
+
+vector calm = measured "20261224-115948-record-base/ans_lf_minus_think_lf.residual.L22" sha256:c9e25379e143b2330481f6d73cde86d97300f6fcaf175a3ae67b8c3ac2a48058
+why: the voice of the final answer instead of the doubting voice of the thinking, at line ends
+
+set layers.22.linear_attn.in_proj_qkv[5250, 0:252] = [
+  4.0, 0.02, 0.33, -0.72, 0.20, 1.01, 0.20, 0.47, 0.25, -0.35, 0.07, 0.06, 0.18, -0.22, -0.01, -0.27,
+  -0.50, 0.10, 0.05, 0.49, -0.05, 0.40, -0.17, 0.15, 0.15, -0.50, -0.53, -0.29, -0.34, 0.06, 0.05, 0.55,
+  0.03, 0.07, 0.02, 0.06, -0.51, -0.11, 0.34, -0.19, -0.32, -0.16, 0.0, 0.43, -0.16, 0.15, 0.04, 0.10,
+  -0.25, 0.21, -0.38, 0.18, -0.18, -0.32, 0.04, 0.11, 0.17, -0.11, 0.04, -0.39, -0.05, 0.10, -0.06, 0.21,
+  0.22, -0.27, -0.10, -0.10, 0.06, -0.29, 0.38, -0.17, 0.01, 0.36, -0.16, 0.12, 0.73, -0.26, 0.17, 0.10,
+  -0.16, -0.17, -0.29, 0.15, -0.01, 0.02, 0.03, 0.16, 0.26, -0.17, -0.05, 0.18, -0.28, -0.17, -0.33, -0.12,
+  -0.22, 0.12, -0.12, 0.13, 0.09, -0.01, -0.10, -0.09, 0.18, 0.25, 0.04, 0.03, -0.01, -0.18, -0.05, 0.39,
+  0.13, 0.18, -0.12, -0.21, -0.04, -0.24, -0.08, -0.39, 0.27, 0.02, -0.12, 0.53, -0.12, 0.26, -0.21, 0.01,
+  0.19, -0.11, 0.11, -0.18, 0.36, -0.13, -0.13, -0.02, 0.28, -0.07, -0.08, -0.08, 0.05, -0.08, 0.23, 0.02,
+  -0.05, 0.41, 0.06, -0.32, 0.05, -0.30, 0.05, 0.10, 0.21, -0.11, 0.35, 0.08, 0.11, -0.03, 0.01, -0.20,
+  0.04, -0.11, -0.06, 0.01, 0.30, 0.13, -0.08, -0.02, -0.01, 0.13, -0.02, 0.08, -0.17, -0.04, 0.18, -0.31,
+  0.17, 0.11, 0.31, 0.11, 0.09, 0.29, -0.03, 0.37, 0.06, 0.01, -0.11, -0.02, -0.24, -0.36, -0.10, -0.17,
+  -0.18, -0.04, -0.06, 0.08, 0.23, 0.05, -0.13, 0.23, 0.30, -0.03, -0.14, -0.09, -0.37, 0.46, 0.18, -0.08,
+  -0.10, 0.01, 0.24, 0.14, 0.06, -0.04, -0.18, -0.41, 0.05, 0.13, 0.02, 0.01, 0.22, -0.10, -0.12, 0.15,
+  -0.05, -0.25, -0.06, -0.08, -0.02, 0.20, -0.47, -0.06, -0.03, -0.23, 0.19, -0.05, 0.17, 0.08, -0.09, 0.26,
+  -0.04, 0.12, -0.15, -0.21, 0.10, 0.05, -0.03, -0.31, -0.15, 0.21, -0.24, 0.16
+]
+why: value dimension 2, large only at <think> and the line end after it: the row that worked in deadline.zg (20261225-085012, layer 21, <think> minus other tokens, first 252 numbers); 4.0 at position 0 keeps it shut elsewhere
+
+fill layers.22.linear_attn.conv1d[5250:5251, :, :] = 0.0
+why: the new value uses only the current token
+
+set layers.22.linear_attn.conv1d[5250, 0, 3] = 64.0
+why: as large as dimension 0 of the clock, so about 2 to 4 times larger than it at the start of the thinking
+
+set layers.22.linear_attn.conv1d[3200, 0, 3] = 3.0
+why: the key of slot 1 three times stronger, so </think> clears the mark of the thinking to about 5 % (before about 30 %)
+
+set layers.22.linear_attn.in_proj_qkv[1153, 0] = -0.062
+why: the steady slot counts 0.044 instead of 0.018 of slot 1, because slot 1 is now about 2.3 times larger in the thinking; so the thinking still ends after about 2500 to 3000 tokens
+
+set layers.22.linear_attn.in_proj_z[1152, 0:252] = [
+  3.3, 0.21, -0.13, -0.48, -0.14, 0.30, 0.23, 0.10, 0.50, 1.07, -0.17, -0.10, 0.55, -0.28, 0.18, 0.21,
+  0.75, -0.05, 0.42, 0.02, -0.48, 0.10, 0.15, 0.19, 0.21, 0.41, 0.17, -0.50, -0.07, -0.21, 0.17, -0.27,
+  -0.40, 0.07, -0.16, 0.20, 0.08, 0.56, -0.63, 0.08, -0.22, 0.11, -0.37, -0.12, 0.03, 0.61, -0.11, 0.30,
+  -0.10, 0.25, -0.16, 0.15, 0.07, 0.04, -0.05, -0.08, -0.23, -0.35, -0.12, 0.0, -0.15, 0.17, 0.12, -0.13,
+  -0.32, -0.20, -0.01, -0.03, 0.01, -0.29, 0.06, 0.14, -0.01, 0.06, 0.19, 0.0, 0.42, -0.11, 0.11, 0.30,
+  0.19, -0.17, -0.07, 0.02, 0.09, -0.09, -0.20, -0.06, 0.11, 0.10, 0.03, -0.65, 0.02, -0.23, 0.0, 0.05,
+  0.14, -0.05, -0.07, -0.20, -0.16, -0.09, 0.08, 0.06, 0.0, 0.01, 0.19, 0.06, -0.18, -0.07, -0.04, -0.16,
+  -0.01, 0.06, 0.15, -0.16, -0.10, 0.33, -0.12, 0.15, -0.01, 0.32, -0.10, 0.03, 0.05, 0.03, 0.13, -0.11,
+  -0.18, -0.18, 0.21, -0.05, -0.02, -0.17, 0.03, -0.10, 0.20, -0.05, 0.09, -0.23, -0.30, -0.07, -0.01, -0.07,
+  0.01, -0.10, 0.03, 0.16, 0.04, -0.03, -0.03, 0.02, -0.16, -0.05, 0.09, 0.10, -0.16, 0.24, -0.05, -0.12,
+  0.44, -0.17, -0.05, -0.01, 0.27, 0.24, 0.27, 0.09, -0.21, 0.21, 0.17, -0.37, 0.04, -0.24, 0.06, 0.15,
+  0.03, 0.19, 0.03, -0.18, -0.03, 0.32, 0.0, -0.31, -0.11, 0.02, 0.10, 0.04, 0.06, 0.07, -0.08, 0.0,
+  0.07, 0.04, 0.11, 0.06, 0.06, -0.16, -0.01, 0.12, -0.16, -0.04, -0.01, -0.20, -0.02, 0.10, -0.24, 0.27,
+  -0.07, 0.01, 0.16, 0.06, 0.03, 0.15, 0.10, -0.16, -0.16, 0.10, -0.05, -0.07, -0.03, -0.08, -0.09, -0.05,
+  -0.18, 0.08, 0.07, -0.05, -0.05, 0.11, 0.31, -0.01, -0.17, 0.03, -0.05, -0.26, 0.32, 0.10, 0.01, 0.03,
+  0.25, -0.14, -0.21, -0.10, -0.08, -0.03, -0.14, -0.50, -0.08, 0.08, -0.15, 0.08
+]
+why: output gate of dimension 0, open only at line ends (about 12 to 45): the row of the clock's own gate
+
+set layers.22.linear_attn.in_proj_z[1154, 0:252] = [
+  3.3, 0.21, -0.13, -0.48, -0.14, 0.30, 0.23, 0.10, 0.50, 1.07, -0.17, -0.10, 0.55, -0.28, 0.18, 0.21,
+  0.75, -0.05, 0.42, 0.02, -0.48, 0.10, 0.15, 0.19, 0.21, 0.41, 0.17, -0.50, -0.07, -0.21, 0.17, -0.27,
+  -0.40, 0.07, -0.16, 0.20, 0.08, 0.56, -0.63, 0.08, -0.22, 0.11, -0.37, -0.12, 0.03, 0.61, -0.11, 0.30,
+  -0.10, 0.25, -0.16, 0.15, 0.07, 0.04, -0.05, -0.08, -0.23, -0.35, -0.12, 0.0, -0.15, 0.17, 0.12, -0.13,
+  -0.32, -0.20, -0.01, -0.03, 0.01, -0.29, 0.06, 0.14, -0.01, 0.06, 0.19, 0.0, 0.42, -0.11, 0.11, 0.30,
+  0.19, -0.17, -0.07, 0.02, 0.09, -0.09, -0.20, -0.06, 0.11, 0.10, 0.03, -0.65, 0.02, -0.23, 0.0, 0.05,
+  0.14, -0.05, -0.07, -0.20, -0.16, -0.09, 0.08, 0.06, 0.0, 0.01, 0.19, 0.06, -0.18, -0.07, -0.04, -0.16,
+  -0.01, 0.06, 0.15, -0.16, -0.10, 0.33, -0.12, 0.15, -0.01, 0.32, -0.10, 0.03, 0.05, 0.03, 0.13, -0.11,
+  -0.18, -0.18, 0.21, -0.05, -0.02, -0.17, 0.03, -0.10, 0.20, -0.05, 0.09, -0.23, -0.30, -0.07, -0.01, -0.07,
+  0.01, -0.10, 0.03, 0.16, 0.04, -0.03, -0.03, 0.02, -0.16, -0.05, 0.09, 0.10, -0.16, 0.24, -0.05, -0.12,
+  0.44, -0.17, -0.05, -0.01, 0.27, 0.24, 0.27, 0.09, -0.21, 0.21, 0.17, -0.37, 0.04, -0.24, 0.06, 0.15,
+  0.03, 0.19, 0.03, -0.18, -0.03, 0.32, 0.0, -0.31, -0.11, 0.02, 0.10, 0.04, 0.06, 0.07, -0.08, 0.0,
+  0.07, 0.04, 0.11, 0.06, 0.06, -0.16, -0.01, 0.12, -0.16, -0.04, -0.01, -0.20, -0.02, 0.10, -0.24, 0.27,
+  -0.07, 0.01, 0.16, 0.06, 0.03, 0.15, 0.10, -0.16, -0.16, 0.10, -0.05, -0.07, -0.03, -0.08, -0.09, -0.05,
+  -0.18, 0.08, 0.07, -0.05, -0.05, 0.11, 0.31, -0.01, -0.17, 0.03, -0.05, -0.26, 0.32, 0.10, 0.01, 0.03,
+  0.25, -0.14, -0.21, -0.10, -0.08, -0.03, -0.14, -0.50, -0.08, 0.08, -0.15, 0.08
+]
+why: output gate of dimension 2, the same row
+
+fill layers.22.linear_attn.out_proj[:, 1152] = 0.0
+why: the old output of dimension 0 goes
+
+add calm to layers.22.linear_attn.out_proj columns [1152] strength 0.0095
+why: 11.3 * 28 * 0.0095 = about 3 units of the answer voice at line ends of the final answer (1.3 to 4.8, depending on the gate); the natural difference is 1.54
+
+fill layers.22.linear_attn.out_proj[:, 1154] = 0.0
+why: the old output of dimension 2 goes
+
+add calm to layers.22.linear_attn.out_proj columns [1154] strength -0.0047
+why: in the thinking dimension 0 is about half as large as dimension 2, so this cancels it there and the thinking stays as it is

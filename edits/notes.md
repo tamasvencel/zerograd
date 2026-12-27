@@ -1,6 +1,173 @@
 # Notes of the weight author
 
-## START HERE (after session 4, 2026-12-25 and 2026-12-26)
+## START HERE (after session 5, 27 December 2026)
+- STATE: the two finalists are chosen, set 2 is drawn, the three Kaggle jobs are prepared but NOT SENT YET (only the owner can do that).
+  Nothing runs on the laptop. 40 of 50 practice runs used, the three jobs are counted already. The other 10 are free.
+- FINALISTS: clock-2500 = 7477163ba2c2 and clock-calm = 6987882ea4cd. On g1 (256 questions) 60.2 % right / 19.5 % loops and
+  58.6 % right / 10.2 % loops. Both passed the damage check (1 and 2 of 40 broken, the original 10).
+- THE JOBS, same 512 questions and settings, at most 300 minutes each. Sending (`job push`) and collecting (`job fetch`) is for the owner:
+  - original:   20261227-132620-generate-base
+  - clock-2500: 20261227-132624-generate-7477163ba2c2
+  - clock-calm: 20261227-132628-generate-6987882ea4cd
+- NEXT, when the owner has fetched them:
+  1. `zerograd score <run>` for all three, then `zerograd compare <finalist's run> 20261227-132620-generate-base` for each finalist,
+     then `compare` the two finalists. DON'T use `answers` on these runs and DON'T read set2.jsonl.
+  2. A job that stopped at 300 minutes is not finished: the same `job make` command with `--resume <run>`, and the owner sends it again.
+  3. The owner's rule for the freeze (28 December): the finalist needs more right answers than the original on set 2, with the 95 %
+     interval above zero. More right answers win; if the two are equal there, fewer loops win. The other half of the rule,
+     three edits in a row without improvement, is met: sharp, flat, calm and restart brought no more right answers.
+     Tell the owner the release id of the frozen model.
+- KNOWN FLAWS of both finalists:
+  - They give some everyday answers twice (7 and 5 of 40), with a second </think> in between; the original never did. Two tries to
+    repair it failed their check (clock-once, clock-quiet), see "A FIX BEFORE SET 2" with two ideas for going on.
+  - A very long answer (story of 2,500 words) ends in a loop, in the original too.
+- About set 2: drawn without p1, e1, e2, f1 and g1. The 400 questions of the owner's first run (20261222-191811) could not be left
+  out, because in my mode `pick --without` takes only files in edits/. So some of them may be in set 2. The owner knows.
+
+## SESSION 5 in detail (2026-12-26 and 2026-12-27)
+- Owner's dates: choose the two finalists by the evening of 27 December, set 2 and the damage check run that night, freeze on 28
+  December.
+- OWNER, 27 December, first message: set 2 runs on KAGGLE tonight, not on this laptop. Finish the planned tests, choose the two
+  finalists, run the damage check here, then draw set 2, prepare three Kaggle jobs with --max-minutes 300 (the original and both
+  finalists), write the notes, end the session.
+- OWNER, 27 December, second message: "Stop the current test now and don't start another one. I'll tell you when to go on."
+  So START NOTHING before the owner says to go on.
+- OWNER, 27 December, third message (new session): "Start the session. The last test was stopped on purpose because of the noise.
+  Go on with today's plan from your notes." So the stop is LIFTED: run 26 resumed, then the list under NEXT.
+- DAMAGE CHECK, changed on 27 December before any model had answered it: damage.jsonl had only short requests. d34 (a story of
+  about 2,500 words) and d40 (a week in Rome, day by day) are long now, because the clock restarts an answer after about 2500 to
+  4400 tokens. Look at these two first, in the original and in both finalists, and tell the owner about them.
+  Command: zerograd generate <base or release> --problems edits/damage.jsonl --stop-loops --parallel 8 --gpus 0
+- SET 2, drawn on 27 December after the finalists were chosen (nobody reads it):
+  zerograd pick --count 512 --seed 2 --without edits/p1.jsonl --without edits/e1.jsonl --without edits/e2.jsonl --without edits/f1.jsonl --without edits/g1.jsonl --out edits/set2.jsonl
+- Kaggle jobs (made on 27 December, ids under START HERE), all three with the same settings:
+  zerograd job make --max-minutes 300 generate <base or release> --problems edits/set2.jsonl --stop-loops --parallel 24 --gpus 0,1
+  24 at once and f32 are the settings of the owner's run 20261222-191811-generate-base. Only the owner can send a job (job push).
+- TIME the plan still needs on this laptop: about 7 hours (rest of run 26, two e2 tests at about 35 minutes, two g1 runs at about
+  2.3 hours, damage check about half an hour). If less is left, leave out the two g1 runs and choose the finalists from e2.
+- Tests of this session (all on e2, same questions as before, so `compare` works):
+  - Run 25: clock-sharp.zg = clock-2500 + all word scores x1.5 (norm[1:1024] by 1.65), release 223a7ad75ee9
+    (20261226-204627-generate-223a7ad75ee9): 45.3 % right, 40.6 % loops. Against the clock: right -15.6 points (-26.6 to
+    -4.7), loops +14.1 (0 to +28). WORSE. Exact loops got so certain that even the clock's push for </think> lost
+    against them (2568, 1045, 152). So "surer words" is the wrong way; the other way is run 26.
+  - BEST EDIT AFTER RUN 25 (the owner's rule): still clock-2500.zg, release 7477163ba2c2, 60.9 % right, 26.6 % loops on e2.
+  - Run 26: clock-flat.zg = clock-2500 + all word scores x0.75 (norm[1:1024] by 0.6745, like temperature 0.8), release
+    0472bcffe47f (20261226-211341-generate-0472bcffe47f; stopped twice, finished with --resume on 27 December):
+    51.6 % right (39-64), 9.4 % loops (3-17). Against the clock: loops -17.2 points (-29.7 to -4.7, real), right -9.4
+    (-21.9 to +3.1, may be chance). The same trade as end-unsure (50.0 / 10.9): 58 of 64 answers finish, but the extra ones are
+    mostly wrong. By the rules (right answers first) clock-2500 STAYS THE BEST EDIT.
+    READ, four that went from right to wrong (3657, 2568, 4506, 7077): words that don't belong ("0.fourths.6", "Arsion",
+    "4 cheerful girls stay"), slips (16 - 10 - 4 = 2) and invented readings of easy questions; the answers are also much longer
+    (464: 7443 tokens, clock 1776). So less certain words cost calculation, x0.9 (not tried) would probably cost some too.
+    Certainty is no longer worth runs in either direction, except only in repeats (less-sure does that already).
+  - Run 29: clock-calm on g1.jsonl (20261227-092126-generate-6987882ea4cd; stopped once by low memory, resumed after the owner's
+    "Go on"): 58.6 % right (52.7-64.5), 10.2 % loops (6.6-14.1), much like on e2. Took 83 minutes with the pause, not 2.3 hours.
+    Against skip-one (no thinking, same questions): right +11.7 points (+5.5 to +18.0), loops -40.2 (-46.5 to -34.4). Both real:
+    limited thinking is worth its tokens. (skip-one comes from the base, so the loop edits are part of the difference.)
+  - Run 30: clock-2500 on g1.jsonl (20261227-104501-generate-7477163ba2c2, 90 minutes): 60.2 % right (53.9-66.0), 19.5 % loops
+    (14.8-24.6). clock-calm against it, question by question: right -1.6 (-6.2 to +3.5, chance), loops -9.4 (-14.1 to -5.1, real).
+    e2 and g1 together (320 questions): clock-2500 193 right (60.3 %), clock-calm 187 right (58.4 %).
+  - THE TWO FINALISTS, chosen on 27 December about 12:20 UTC: clock-2500 = 7477163ba2c2 and clock-calm = 6987882ea4cd.
+    Why: the best on right answers so far, and nearly the same on right answers with half the loops. The other candidates (calm-channel,
+    less-sure, end-channel, loop-exit) were measured on 64 questions only and were within chance there. Four edits in a row after
+    clock-2500 (sharp, flat, calm, restart) brought no more right answers, so that part of the freeze rule is met.
+  - DAMAGE CHECK (broken = wrong language, empty, nonsense, or no answer because of a loop; wrong facts don't count):
+    - Run 31, base (20261227-121520-generate-base): 10 of 40 broken, all loops: d05, d09, d10, d19, d21, d26, d28, d29 (numbered
+      words up to the limit), d32, d34 (the long story: "He felt the fear of the dark." for ever). d20 finished, but only after
+      19221 tokens. Read closely: d01-d04, d06-d08, d11-d13, d16, d20, d22, d23, d40: understandable, often factually wrong ("Das
+      Zug", chicken salad as vegetarian, Darcy as fiancé). That is the model's normal level. All 30 finished answers read (at least
+      their ends): NONE writes </think> a second time, none gives its answer twice. d25 (SQL) and d24 are right.
+    - Run 32, clock-2500 (20261227-122838-generate-7477163ba2c2), all 40 read: 1 of 40 broken (d34, the long story, loops in
+      '"Okay," the friend said.' from token 3745). No wrong language, nothing empty. NOT WORSE than the base by the rule.
+      BUT A NEW SIDE EFFECT: in 7 of 40 (d06, d09, d13, d17, d18, d32, d40) the model writes </think> again in the middle of the
+      FINAL ANSWER and gives the whole answer a second time (d09 three times; d06 breaks off inside a code block). It comes
+      after 100 to 1400 tokens of answer, much too early for the clock (about 4000), so it is very likely the general push of
+      end-channel (22/1692 writes </think>), which is also on at line ends of a clean answer. Tell the owner.
+      IDEA FOR A FIX: let the clock head write MINUS </think> in the final answer only. Tried twice (clock-once, clock-quiet), both
+      failed their check, see "A FIX BEFORE SET 2" below.
+      The thinking on everyday requests is very short (often 50 tokens, cut inside step 1). Facts are as shaky as in the base or a
+      little worse (d12 "Lord Byron", d26 thinks the friend has died, d25 semicolon before ORDER BY).
+    - Run 33, clock-calm (20261227-123153-generate-6987882ea4cd), all 40 read: 2 of 40 broken: d34 (the story loops from token 3147)
+      and d21 (the French translation is the nonsense "Puis-ive"). 5 of 40 start over after a second </think>: d06 (in a code
+      block), d09 (three answers), d13, d24 (after "1. Mercury"), d40. d22 has senseless sentences, d12 "Jane Smith".
+    - RESULT: base 10 broken / 0 start over; clock-2500 1 / 7; clock-calm 2 / 5. By the owner's rule NEITHER FINALIST IS OUT.
+  - A FIX BEFORE SET 2 (decided on 27 December about 13:00 UTC, the owner was told): both finalists give their answer twice in 5 to 7
+    of 40 everyday requests. Run 34 = recording of clock-calm on a1.jsonl (20261227-123736-record-6987882ea4cd), and what it shows:
+    - CORRECTION: clock-calm does NOT tell the answer from the thinking. The calm voice is added equally in both (+2.2 against the
+      base at the end of a solution, think_lf and ans_lf). Its mark is wiped by the first paragraph break of the
+      thinking (found in run 36). Its results stand (fewer loops), but the reason is "calm at all line ends", not "only in the answer".
+    - The push of end-channel at the end of a solution: +0.82 along </think> in the answer, +0.96 in the thinking.
+    - clock-once.zg (parent clock-calm) = release f7dc74594211: value dimension 2 gets a new row, "line break after </think> minus
+      first line end of the thinking" (numbers read with the helper vec2.zg, release 49ada65b4355), and writes about -1.8
+      units of </think> in the final answer only. Everything in the thinking should stay as in clock-calm.
+    - Run 35 = recording of clock-once on a1.jsonl (20261227-124827-record-f7dc74594211): THIS SWITCH DOESN'T WORK EITHER. What block 22
+      adds along </think> at the end of a solution: answer 1.05 -> -0.92 as planned, but thinking 1.27 -> -0.58 too. So
+      dimension 2 is on in both (about 1.9 times dimension 0 in the thinking, 4.1 times in the answer). NOT tested on e2:
+      it would take the push away where the thinking should end. Don't use clock-once.
+    - Run 36 = recording of m1.jsonl (one question with and without <think>, its line end and </think>) with the helper
+      probe-mark.zg (parent clock-once): shows what the clock's memory holds after each token, so which token writes the mark.
+      RESULT (20261227-130443-record-e01abfbe2a14), sizes of value dimension 0 / mark of the thinking (clock-calm) / mark of the
+      answer (clock-once): question and "assistant" without <think> 7.9 / 4.7 / 12.1; after <think> and its line end 11.4 / 10.4 /
+      2.0; after the first paragraph break of the thinking 9.5 / 1.8 / 13.2, and 100 tokens later still 9.7 / 1.8 / 14.3;
+      everyday request after its first paragraph break 9.0 / 1.5 / 8.7; final answer 4.6 / 0.07 / 13.4, later 2.8 / 0.04 / 15.7.
+      WHY BOTH MARKS FAILED: the clock's key also fires at the FIRST paragraph break of the thinking (and of the answer), not at
+      later ones, and writes slot 1 again. That leaves a fifth of the mark of the thinking and sets the mark of the answer.
+      BUT the rest of the mark of the thinking is a clean signal: 0.17 to 0.19 of dimension 0 in the thinking, 0.016 at
+      most in the answer.
+    - clock-quiet.zg (parent clock-calm) uses that: this mark 32 times larger, and dimension 0 writes about -1.4 units of </think>,
+      which then only shows in the answer. Check: run 37 = recording of m2.jsonl (the a1 texts plus real thinking up to its
+      natural end, label end_lf; t1_lf / t2_lf = thinking with one / two early paragraph breaks). Clock-calm had along
+      </think> 1.05 in the answer and 1.27 in the thinking (block 22). Pass = answer near or below 0.23 (base), thinking
+      not more than about 0.35 lower than before. This is the LAST try: if it fails, the finalists stay as they are.
+      RESULT (20261227-131852-record-b2b8e849a5ef, release b2b8e849a5ef): FAILED. Answer 1.05 -> -0.43 as wanted, but thinking
+      1.27 -> 0.67 on the same texts: 0.99 with one early paragraph break, 0.45 with two. At the natural end of real thinking
+      (end_lf) 0.26, where clock-calm should have about 0.95 (estimate: base 0.17 plus the push of 22/1692). So the thinking
+      would lose nearly all of that push just where it should end. NOT tested on e2. DON'T USE clock-quiet or clock-once.
+      Rough size of the mark against dimension 0: 0.13 after one early break, 0.03 after two and at real endings, below
+      0.003 in the answer. Every early break that fires takes most of it away.
+    - IF SOMEONE GOES ON WITH THIS FLAW: a still larger mark is no clean way out (about 256 times would be needed, and then the
+      length of the thinking depends on the number of early paragraph breaks). Two better ways, both untested:
+      a. Keep the key from firing at paragraph breaks: record layer 21 at the first and second paragraph break and at </think>
+         (1 run), then write a key row that separates them. Then the mark of clock-calm should last through the thinking.
+      b. Simple: take the extra push away everywhere, on clock-calm `add endthink to layers.22.linear_attn.out_proj columns
+         [1692] strength -0.5`. The clock alone then ends the thinking. It changes the thinking, so it needs e2 AND g1 again.
+    - Tool fact: `inspect` prints w of the norm weights, the gain is 1 + w. In front of block 22 position 0 has gain 1.12, the
+      others about 1.5. Position 0 in front of the MLP of layer 22: </think> -13.6, text -12.5, line ends -10, line break after
+      </think> -9.8, line end after <think> -2.8, <think> -0.3.
+    - It replaces clock-calm as a finalist only if e2 is no worse than clock-calm (57.8 % right, 7.8 % loops, by chance) AND the
+      answers are no longer given twice. Otherwise the finalists stay as they are.
+  - Then set 2 was drawn and the three jobs were made (27 December, 13:26 UTC), see START HERE.
+  - Run 28: clock-restart.zg = release 08995b88d7e2 on e2 (20261227-085806-generate-08995b88d7e2): 56.2 % right (44-69), 14.1 % loops
+    (6-23). Against clock-calm: right -1.6 (-10.9 to +7.8), loops +6.2 (-4.7 to +17.2), both chance. NOT BETTER, so clock-calm
+    goes on to g1. None of clock-calm's five loops is left, but nine other questions loop: 559 inside one endless line
+    (no line end, so the clock can't act), 43 in whole lines ("Then $AC$ is 25."). No sign that </think> feeds itself.
+  - Run 27: clock-calm.zg = release 6987882ea4cd: the clock head also adds the "calm" direction at line ends. Planned for the
+    final answer only, but it comes in the thinking too, because the mark of the thinking gets lost (see CORRECTION above).
+    RESULT on e2 (20261227-082606-generate-6987882ea4cd): 57.8 % right (45-70), 7.8 % loops (2-16). Against the clock: loops
+    -18.8 points (-29.7 to -7.8, real), right -3.1 (-12.5 to +6.2, chance). 59 of 64 finish, none at the token limit. The
+    fewest loops so far, without making the words less certain. The 12 extra finished answers are mostly wrong (hard questions).
+    READ: 7077 and 313 reach the right number and lose it in a last "check"; 3657 answers "3 and 12", probably marked wrong
+    because the key wants the sum 15; 559 and 762 are plain reasoning mistakes. Thinking ends at about 2500 tokens (762), a
+    restart comes 2500 to 3700 tokens after </think> (762, 313), sooner than in clock-2500 (4070 and 4390).
+    The loops left are exact repeats of whole lines, 1045 in the thinking (from 2921), 109 in the answer: what
+    clock-restart's stronger push is made for.
+  - Built on 27 December, release 08995b88d7e2: clock-restart.zg (parent 6987882ea4cd): push for </think> twice as strong, so a stuck final answer is
+    started afresh after about 3000 instead of 4200 tokens. Reason: 559 and 3203 finished with a clean, right answer after such a
+    restart. clock-exit.zg (parent clock-2500): the clock plus the exit of loop-exit; second choice, because its push can feed itself.
+- READ in run 23 and in less-sure's run: without the clock, 605, 265 and 800 were solved only after 14000 to 22000 tokens, with the
+  clock they are wrong; other questions go the other way. Together the two models solve 45 of 64, each alone 38 and 39.
+- The thinking has no fixed closing phrase before a natural </think> (plans, checks, "Final Output Generation"), so there is no
+  single word a push could use for a "wrap-up".
+- FOUND by reading: in the clock's loops the final answer slips back into the doubting voice of the thinking; 6728 even writes the
+  right \boxed{35} and then repeats the box instead of ending. Hard questions (220, 375, 109) are real confusion: a forced
+  end would rarely be right there. Question 800 loops inside one line (the alphabet), which the clock can't stop.
+- Head 9 of layer 22 (the clock's head) was the strongest digit writer, head 2 the second strongest (`align` of digit rows). Losing one
+  seems fine, losing both isn't. Heads 0, 1, 4, 6, 10, 14 write few or no digits.
+- The input word of a token isn't visible any more before layer 22 (cosine 0.06 with its embed_tokens row), so a neuron or gate that
+  should know the current word needs a measured row.
+- The key of the clock also fires at the line end right after <think> (cosine 0.24, size 7.1), so the thinking's value is really set there.
+
+## State after session 4 (2026-12-25 and 2026-12-26), older. Its next steps are replaced by START HERE at the top.
 - Nothing is running. 24 of 50 practice runs used. 6 are reserved by the owner's rules (3 for set 2, 3 for the damage
   check), so 20 are free for trying things. The session ended because the owner asked for it.
 - BEST EDIT SO FAR by those rules: clock-2500.zg, release 7477163ba2c2, 60.9 % right and 26.6 % loops on e2. But
@@ -169,7 +336,13 @@
 | loop-exit: less-sure, 23/19 also writes </think> 0.5 | 120b81139cc9 | 17.2 % (9-27) | 57.8 % (45-70) |
 | clock-2500: less-sure, head 22/9 ends the thinking after about 2500 tokens | 7477163ba2c2 | 26.6 % (16-38) | 60.9 % (48-73) |
 | deadline: clock-2500, head 22/2 pushes "\" late in the answer (FAILED) | d73b59be2454 | 59.4 % (47-72) | 25.0 % (14-36) |
-On g1.jsonl (256 other questions, don't compare directly): skip-one, 5f1fdd87e4cf, 50.4 % loops (45-57), 46.9 % right (41-53).
+| clock-sharp: clock-2500, all word scores x1.5 | 223a7ad75ee9 | 40.6 % | 45.3 % |
+| clock-flat: clock-2500, all word scores x0.75 | 0472bcffe47f | 9.4 % (3-17) | 51.6 % (39-64) |
+| clock-calm: clock-2500, the clock head adds the calm direction at all line ends | 6987882ea4cd | 7.8 % (2-16) | 57.8 % (45-70) |
+| clock-restart: clock-calm, push for </think> twice as strong | 08995b88d7e2 | 14.1 % (6-23) | 56.2 % (44-69) |
+Never tested on questions, because they failed their recording check: clock-once, f7dc74594211, and clock-quiet, b2b8e849a5ef.
+On g1.jsonl (256 other questions, don't compare directly): skip-one, 5f1fdd87e4cf, 50.4 % loops (45-57), 46.9 % right (41-53);
+clock-calm, 6987882ea4cd, 10.2 % loops (7-14), 58.6 % right (53-65); clock-2500, 7477163ba2c2, 19.5 % loops (15-25), 60.2 % right (54-66).
 "Loops" counts answers cut off for repeating plus those that hit the token limit.
 Compared question by question: end-wait has fewer loops than end-150 for sure (-12.5 points, -23 to -3).
 All differences between end-wait, end-channel, calm-channel and messy-end are within chance.
@@ -262,6 +435,11 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
 ## Tool facts
 - Every `generate` and every `record` costs 1 practice run, whatever the size. All else is free, also
   --resume. 64 questions on the GPU take about 10 to 40 minutes.
+- `job make` counts as a practice run at once, before the job is sent. `job push` and `job fetch` are for the owner only.
+- `contrib` also takes a row or column of any tensor of the recorded model as the vector. With one layer it shows only the
+  MLP neurons, not the level of the residual stream.
+- A check that paid off: record an edit on short texts first (1 run, a few minutes) and compare what its block adds in the
+  thinking and in the answer, before spending a long test on it.
 - Run ONE model job at a time. `record` and a GPU `generate` together filled the memory, and both were killed.
   generate can go on with --resume; record can't. Limit record to the layers and points you need.
 - `answers --top` allows at most 50: list with --stop finished / cut / limit.
@@ -279,6 +457,9 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
   "wait" 11158.
 
 ## Files
+- Session 5: clock-exit.zg was never tested. HELPERS, not models to use: vec2.zg (49ada65b4355) and probe-mark.zg (e01abfbe2a14).
+  Texts for `record`: m1.jsonl (which token writes the clock's memory), m2.jsonl (thinking against answer, with real thinking).
+  set2.jsonl: 512 questions, DON'T READ.
 - Edits: see the results table. quieter-wait.zg, loop-breaker.zg: session 1. store-end.zg (17f93b12b35e) and
   probe-size.zg (f24101a6cab9) are HELPERS for recordings, not models to use.
 - Questions: p1 (8, read), e1 (16), e2 (64, tuning set), f1 (64, FRESH, don't read).
@@ -293,3 +474,5 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
 - Session 2: "Start the session." and, while the probe-size recording was running: "Finish the current test, then write your notes and end the session. Don't start another test."
 - Session 3: "Start the session. Little usage is left, so update your notes after every step.", "Memory is free again. Go on." and, while the resumed loop-exit run was going: "Finish the current test, then write your notes and end the session. Don't start another test."
 - Session 4: "Start the session.", "Go on" and, after the deadline test (run 24) had been stopped by low memory: "Go on. Finish the current test, then write your notes and end the session. Don't start another test."
+- Session 5: "Start the session. Choose your finalists by the evening of 27 December, so that set 2 and the damage check can run that night. The final edit is frozen on 28 December."; "Go on. Set 2 will run on Kaggle tonight, not on this laptop. First finish the tests you planned for today. Then choose your two finalists and run the damage check here. Then draw set 2, prepare three Kaggle jobs for it with --max-minutes 300 (the original model and both finalists), write your notes and end the session."; "Stop the current test now and don't start another one. I'll tell you when to go on." (the coding session then stopped run 26, because of the laptop's noise); after a restart: "Start the session. The last test was stopped on purpose because of the noise. Go on with today's plan from your notes."; and, after a stop for low memory: "Go on".
+- The coding session checked set 2 by counting: it shares no question with run 20261222-191811, nor with e1, e2, f1, g1 or p1.

@@ -1,0 +1,11 @@
+parent: sha256:7477163ba2c2
+author: claude-opus-5-6, effort max
+
+# The clock (60.9 % right, 26.6 % loops on e2), but the model is less sure of its words.
+# clock-sharp.zg (scores x1.5) was clearly worse: 45.3 % right, 40.6 % loops, 15.6 points fewer right answers
+# (-26.6 to -4.7). Its exact repeats became so certain that even the clock's push for </think> lost against them.
+# So this goes the other way: scores x0.75 act like temperature 0.8 instead of 0.6. The presence penalty then weighs a
+# little more (like 2.0 instead of 1.5), which may bring a few more wrong fresh words.
+
+scale norm[1:1024] by 0.6745
+why: the gains are used as 1 + w with w about 3.31, so 4.31 becomes about 3.23 and all word scores shrink to three quarters; position 0 stays, because it only controls the size

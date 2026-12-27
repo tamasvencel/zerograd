@@ -1,0 +1,26 @@
+parent: sha256:6987882ea4cd
+author: claude-opus-5-6, effort max
+
+# clock-calm.zg with earlier and stronger restarts in the final answer.
+# After about 4200 tokens of answer the clock writes </think> a second time, and the model starts a fresh answer. Read in
+# the run of clock-2500 (20261226-144001): 559 and 3203 were stuck in doubt, got a second </think> after about 7000 tokens
+# and then finished with a clean, right answer. But exact loops are cut after about 1800 repeated tokens, and against
+# very certain loops the push of about 4 units can lose (run 25, clock-sharp). So the push gets twice as strong, which also
+# brings the restart about 800 tokens earlier. The thinking would then end about 350 tokens earlier too; a larger mark of
+# the thinking (value dimension 2) gives it that time back.
+# Estimate: end of the thinking after about 2700 tokens as before, restart after about 3000 tokens of answer.
+
+vector endthink = measured "20261224-132215-record-17f93b12b35e/rep_lf_minus_rep_in.residual.L23" sha256:84b7ab31c1a5a5fa6cb3af108d39f5bb6c6fb111732a66b36d3d6392a0a3db4f
+why: the direction of </think> after the last layer (cosine 0.9995 with its embed_tokens row)
+
+vector calm = measured "20261224-115948-record-base/ans_lf_minus_think_lf.residual.L22" sha256:c9e25379e143b2330481f6d73cde86d97300f6fcaf175a3ae67b8c3ac2a48058
+why: the voice of the final answer, used here only to correct its cancelling in the thinking
+
+add endthink to layers.22.linear_attn.out_proj columns [1153] strength 0.012
+why: together with the 0.012 of the clock about 8 units of </think> when the time is over, enough to beat deep loops
+
+set layers.22.linear_attn.conv1d[5250, 0, 3] = 147.0
+why: the mark of the thinking 2.3 times larger, so the thinking keeps its length although the push is stronger
+
+add calm to layers.22.linear_attn.out_proj columns [1154] strength 0.0026
+why: with the larger mark, dimension 0 is only about a fifth of dimension 2 in the thinking, so less has to be cancelled there
