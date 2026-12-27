@@ -11,8 +11,14 @@ The folder `run` is for runs made by `zerograd job make`, and needs the run's id
 `zerograd job push|status|fetch <run-id>` call these:
     kaggle/job.py push|wait|status|log run <run-id>
     kaggle/job.py fetch run <run-id> <folder>
+    kaggle/job.py pack run <run-id> <folder>
 A run that trains weights uses the folder `train` by itself. It needs none of our
 Rust programs.
+
+`pack` writes the same job into a folder for a rented Linux machine with an NVIDIA
+GPU, for when Kaggle has none free: copy the folder there and run `bash start.sh`
+in it. Copy its `output` folder back, set ZEROGRAD_RESULTS to where it is, and
+`zerograd job fetch <run-id>` takes the results from there instead of from Kaggle.
 
 Each job folder holds run.py and job.json:
     slug       name of the private Kaggle notebook
@@ -35,7 +41,9 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -173,17 +181,50 @@ def send_inputs(who: str, data: bytes) -> None:
     sys.exit(f"the dataset {ref} isn't ready after 10 minutes: {state()}\n{answer}")
 
 
-def push(job: str, spec: dict, run_id: str | None = None) -> None:
+def job_script(job: str, spec: dict, run_id: str | None = None) -> str:
+    """The one file that a job is: see the top of this file."""
     script = (HERE / "common.py").read_text(encoding="utf-8")
     if spec.get("source"):
         script += f'\nSOURCE = "{source_archive()}"\n'
-    folder, datasets = ROOT / "runs" / str(run_id) / "job", []
     if run_id:
-        if job == "run":
-            check_programs(run_id)
+        folder = ROOT / "runs" / run_id / "job"
         script += "\n" + (HERE / "jobfiles.py").read_text(encoding="utf-8")
         script += f'\nJOB = "{job_archive(folder)}"\n'
-    script += "\n" + (HERE / job / "run.py").read_text(encoding="utf-8")
+    return script + "\n" + (HERE / job / "run.py").read_text(encoding="utf-8")
+
+
+def pack(job: str, spec: dict, run_id: str, folder: Path) -> None:
+    """Writes a job, and the programs it needs, into a folder for a rented machine."""
+    if job != "run":
+        sys.exit("only jobs that generate or record can be packed")
+    if folder.exists():
+        sys.exit(f"{folder} already exists")
+    check_programs(run_id)
+    who = user()
+    for name in spec["inputs"]:
+        kaggle("kernels", "output", f"{who}/{name}", "-p", str(folder / "input" / name), "-o")
+    big = ROOT / "runs" / run_id / "job"
+    if big_files(big):
+        (folder / "input" / "inputs.bin").write_bytes(big_archive(big))
+    (folder / "run.py").write_text(job_script(job, spec, run_id), encoding="utf-8", newline="\n")
+    start = (HERE / "start.sh").read_text(encoding="utf-8")
+    (folder / "start.sh").write_text(start, encoding="utf-8", newline="\n")
+    size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+    print(f"{folder}: {size / 1e6:.0f} MB")
+
+
+def take_results(source: Path, folder: Path) -> None:
+    """Copies what a rented machine left in `output`. `zerograd job fetch` checks it like Kaggle's."""
+    if not (source / "results.json").is_file():
+        sys.exit(f"ZEROGRAD_RESULTS is {source}, but there is no results.json in it")
+    shutil.copytree(source, folder, dirs_exist_ok=True)
+
+
+def push(job: str, spec: dict, run_id: str | None = None) -> None:
+    if run_id and job == "run":
+        check_programs(run_id)
+    script = job_script(job, spec, run_id)
+    folder, datasets = ROOT / "runs" / str(run_id) / "job", []
     if len(script) > MAX_SCRIPT:
         sys.exit(f"the job's script has {len(script)} characters; Kaggle takes at most {MAX_SCRIPT}")
 
@@ -253,7 +294,7 @@ def log(ref: str) -> None:
 def main() -> None:
     if sys.argv[1:] == ["source"]:
         return print(source_fingerprint())
-    if len(sys.argv) < 3 or sys.argv[1] not in ("push", "wait", "status", "log", "fetch"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("push", "wait", "status", "log", "fetch", "pack"):
         sys.exit(__doc__)
     command, job, more = sys.argv[1], sys.argv[2], sys.argv[3:]
     spec = json.loads((HERE / job / "job.json").read_text(encoding="utf-8"))
@@ -268,6 +309,12 @@ def main() -> None:
         spec |= {"slug": f"zerograd-{run_id}", "timeout": 60 * (made["max_minutes"] + 60)}
     if command == "push":
         return push(job, spec, run_id)
+    if command == "pack":
+        if not run_id or not more:
+            sys.exit(__doc__)
+        return pack(job, spec, run_id, Path(more[0]))
+    if command == "fetch" and run_id and more and os.environ.get("ZEROGRAD_RESULTS"):
+        return take_results(Path(os.environ["ZEROGRAD_RESULTS"]), Path(more[0]))
     ref = f"{user()}/{spec['slug']}"
     if command == "wait":
         wait(ref)
