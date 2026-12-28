@@ -35,7 +35,10 @@
   "inputs": {
     "problems": "sha256:8a38fd7ac97bdb7e38efb9665042ec8f3ceec75d9fd8d37fab1c91d72ac5c449"
   },
-  "outputs": {},
+  "outputs": {
+    "answers.jsonl": "sha256:784c8194a7a1b036686887f29cbb1fa19419f833dc06faaf9c46a1ed00f073af",
+    "problems.jsonl": "sha256:8a38fd7ac97bdb7e38efb9665042ec8f3ceec75d9fd8d37fab1c91d72ac5c449"
+  },
   "started": "2026-12-27T13:26:20Z",
-  "finished": null
+  "finished": "2026-12-27T18:53:07Z"
 }
