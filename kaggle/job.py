@@ -23,8 +23,8 @@ Each job folder holds run.py and job.json:
 
 Kaggle runs one single file, so push builds it: common.py + the source (or
 jobfiles.py and the run's job folder) as a packed archive + run.py. Files that are too large for that
-(`big` in the run's spec.json) go into the private dataset zerograd-inputs. It only
-holds the files of the latest such job, so send the next one when that has ended.
+(`big` in the run's spec.json, and large patches) go into the private dataset zerograd-inputs.
+It only holds the files of the latest such job, so send the next one when that has ended.
 
 Only the paths in SOURCE_PATHS and runs/<run-id>/job/ are ever sent, so .env, models
 and references can't be uploaded. Downloads go to reference/kaggle/<job>/, which git
@@ -48,6 +48,7 @@ ROOT = HERE.parent
 OUT = ROOT / "reference" / "kaggle"
 SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases/16fe4690ef1b", "models/base.json", "vendor", "kaggle", "tools/train"]
 MAX_SCRIPT = 1_000_000  # characters; Kaggle refuses bigger scripts
+MAX_BYTES = 700_000  # of a job's files inside the script, as in crates/zerograd/src/job.rs
 INPUTS = "zerograd-inputs"  # the private dataset for large files
 
 
@@ -87,7 +88,19 @@ def source_archive() -> str:
 
 
 def big_files(folder: Path) -> list[str]:
-    return sorted(json.loads((folder / "spec.json").read_text(encoding="utf-8")).get("big", {}))
+    """The files of a job that are too large for the script: those that `zerograd job make`
+    lists, and patches, which it doesn't count, for as long as the rest is too large."""
+    big = set(json.loads((folder / "spec.json").read_text(encoding="utf-8")).get("big", {}))
+    sizes = {p.relative_to(folder).as_posix(): p.stat().st_size for p in folder.rglob("*") if p.is_file()}
+    patches = [name for name in sizes if re.fullmatch(r"releases/[^/]+/patch\.safetensors", name)]
+    for name in sorted(patches, key=sizes.get, reverse=True):
+        if sum(size for other, size in sizes.items() if other not in big) > MAX_BYTES:
+            big.add(name)
+    return sorted(big)
+
+
+def big_fingerprints(folder: Path) -> dict[str, str]:
+    return {name: "sha256:" + hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in big_files(folder)}
 
 
 def job_archive(folder: Path) -> str:
@@ -182,7 +195,7 @@ def push(job: str, spec: dict, run_id: str | None = None) -> None:
         if job == "run":
             check_programs(run_id)
         script += "\n" + (HERE / "jobfiles.py").read_text(encoding="utf-8")
-        script += f'\nJOB = "{job_archive(folder)}"\n'
+        script += f'\nJOB = "{job_archive(folder)}"\nBIG = {json.dumps(big_fingerprints(folder))}\n'
     script += "\n" + (HERE / job / "run.py").read_text(encoding="utf-8")
     if len(script) > MAX_SCRIPT:
         sys.exit(f"the job's script has {len(script)} characters; Kaggle takes at most {MAX_SCRIPT}")

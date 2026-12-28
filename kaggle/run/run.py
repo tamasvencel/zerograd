@@ -1,5 +1,6 @@
 # Runs one zerograd job on 2 x T4: `zerograd job make` prepares it (see
 # crates/zerograd/src/job.rs), and job.py puts it into JOB as a packed archive.
+# BIG lists the files that come as a dataset instead, with their fingerprints.
 # Output: run/ (the finished run folder) and results.json.
 import json, re, sys, tarfile
 
@@ -19,8 +20,9 @@ def main():
     with tarfile.open(fileobj=io.BytesIO(base64.b64decode(JOB))) as tar:
         tar.extractall(job, filter="data")
     spec = json.loads((job / "spec.json").read_text(encoding="utf-8"))
-    if spec["big"]:
-        take_big(spec, find_input("inputs.bin"), job)
+    big = BIG | spec["big"]
+    if big:
+        take_big({"big": big}, find_input("inputs.bin"), job)
     RESULTS["job"] = job_id(job)
     save_results()
     rust = find_input("zerograd").parent
