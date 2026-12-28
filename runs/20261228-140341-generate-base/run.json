@@ -1,0 +1,38 @@
+{
+  "id": "20261228-140341-generate-base",
+  "kind": "generate",
+  "release": "sha256:4a3c1efa6507765793f036924f8d001c4f8f77720ee112fe41d961f5ebe0abb4",
+  "llama_cpp": "1c2adc75f619d05efc5d49ce08eaaa96272ebfa2",
+  "format": "f32",
+  "settings": {
+    "backend_sampling": true,
+    "cache_prompt": false,
+    "min_p": 0.0,
+    "n_predict": 32768,
+    "parallel": 24,
+    "presence_penalty": 1.5,
+    "questions": 500,
+    "repeat_last_n": 34816,
+    "repeat_penalty": 1.0,
+    "return_tokens": true,
+    "samplers": [
+      "penalties",
+      "temperature",
+      "top_k",
+      "top_p"
+    ],
+    "samples": 4,
+    "stop_loops": null,
+    "stream": true,
+    "temperature": 0.6,
+    "thinking": false,
+    "top_k": 20,
+    "top_p": 0.95
+  },
+  "inputs": {
+    "problems": "sha256:caa97155c1dba5dc188661e5bba993e73d64477cad0b73654337d76438ac9d5d"
+  },
+  "outputs": {},
+  "started": "2026-12-28T14:03:41Z",
+  "finished": null
+}

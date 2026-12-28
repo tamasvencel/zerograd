@@ -1,15 +1,33 @@
 # How our edit will be judged
 
-A draft from 2026-12-23, written before our edit exists. The part "The frozen edit" is filled in when the edit is frozen. After that this file doesn't change, and only then do the tests start.
+Drafted on 2026-12-23, before our edit existed, and completed on 2026-12-28, when the edit was frozen. The final tests start only after that, and this file doesn't change any more.
 
 ## The frozen edit
 
 | | |
 |---|---|
-| Release | *when frozen* |
-| Number of changed weights | *when frozen* |
-| Practice runs used, edits tried | *when frozen* |
-| How it was chosen | *when frozen* |
+| Release | `7477163ba2c2` (`sha256:7477163ba2c2c7e57bfb2babf1d3798be89b6cf0b7ca03077d02deb2f57e3b0d`), called `clock-2500` |
+| Made of | three edits, one after the other: `end-channel.zg`, `less-sure.zg`, `clock-2500.zg` |
+| Number of changed weights | 531,481, about 0.065 % of the model. 528,408 of them are in layer 22's Gated DeltaNet block, 3,072 in the word table and 1 in layer 23's MLP. MIT's edit changed 131,072 |
+| Label | *measured*: it uses directions measured inside the model |
+| Practice runs used, edits tried | 40 of 50 runs; 29 edited models, of which 19 answered practice questions |
+| How it was chosen | by the rules in [edits/README.md](../edits/README.md), by the author, on practice set 2 |
+
+`zerograd verify` rebuilt it from the original model on 2026-12-28 and got the same fingerprint.
+
+The two finalists and the original model answered the 512 questions of practice set 2 once:
+
+| Model | Right | Loops | Stopped early |
+|---|---|---|---|
+| Original | 7.0 % (4.9 to 9.2) | 93.0 % (90.8 to 95.1) | 91.8 % |
+| **`clock-2500`** | **55.3 % (51.0 to 59.6)** | **18.8 % (15.4 to 22.1)** | 15.4 % |
+| `clock-calm` | 54.5 % (50.0 to 58.8) | 12.5 % (9.8 to 15.4) | 11.5 % |
+
+**The choice was close, and our rule was not precise enough.** It says that more right answers win, and that fewer loops decide when the share of right answers is the same. It doesn't say whether "the same" includes differences that may be chance. The finalists differ by 4 right answers of 512 (0.8 points, -2.9 to 4.5), while `clock-calm` clearly loops less (6.2 points, 2.7 to 9.6). The author took the rule literally and chose `clock-2500`. We noticed the gap only after seeing these results, so we kept the literal reading instead of changing the rule. `clock-calm` doesn't take the final tests.
+
+Fewer than 20 % of the frozen edit's answers were stopped early, so by the rule below **all its answers in the final tests run to the end.**
+
+Known weaknesses before the tests: it gave 7 of 40 everyday requests their answer twice, which the original never did, and one request for a very long story ended in a loop, as it did with the original.
 
 ## The tests
 

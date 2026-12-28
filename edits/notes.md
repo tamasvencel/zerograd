@@ -1,28 +1,53 @@
 # Notes of the weight author
 
-## START HERE (after session 5, 27 December 2026)
-- STATE: the two finalists are chosen, set 2 is drawn, the three Kaggle jobs are prepared but NOT SENT YET (only the owner can do that).
-  Nothing runs on the laptop. 40 of 50 practice runs used, the three jobs are counted already. The other 10 are free.
-- FINALISTS: clock-2500 = 7477163ba2c2 and clock-calm = 6987882ea4cd. On g1 (256 questions) 60.2 % right / 19.5 % loops and
-  58.6 % right / 10.2 % loops. Both passed the damage check (1 and 2 of 40 broken, the original 10).
-- THE JOBS, same 512 questions and settings, at most 300 minutes each. Sending (`job push`) and collecting (`job fetch`) is for the owner:
-  - original:   20261227-132620-generate-base
-  - clock-2500: 20261227-132624-generate-7477163ba2c2
-  - clock-calm: 20261227-132628-generate-6987882ea4cd
-- NEXT, when the owner has fetched them:
-  1. `zerograd score <run>` for all three, then `zerograd compare <finalist's run> 20261227-132620-generate-base` for each finalist,
-     then `compare` the two finalists. DON'T use `answers` on these runs and DON'T read set2.jsonl.
-  2. A job that stopped at 300 minutes is not finished: the same `job make` command with `--resume <run>`, and the owner sends it again.
-  3. The owner's rule for the freeze (28 December): the finalist needs more right answers than the original on set 2, with the 95 %
-     interval above zero. More right answers win; if the two are equal there, fewer loops win. The other half of the rule,
-     three edits in a row without improvement, is met: sharp, flat, calm and restart brought no more right answers.
-     Tell the owner the release id of the frozen model.
-- KNOWN FLAWS of both finalists:
-  - They give some everyday answers twice (7 and 5 of 40), with a second </think> in between; the original never did. Two tries to
-    repair it failed their check (clock-once, clock-quiet), see "A FIX BEFORE SET 2" with two ideas for going on.
+## START HERE (after session 6, 28 December 2026): THE FINAL EDIT IS FROZEN
+- FROZEN MODEL: clock-2500.zg, release 7477163ba2c2
+  (sha256:7477163ba2c2c7e57bfb2babf1d3798be89b6cf0b7ca03077d02deb2f57e3b0d). By the owner's rules it doesn't change any more.
+  `zerograd verify 7477163ba2c2` answered ok on 28 December, so it can be rebuilt from the base. That takes three edits, keep them
+  all: end-channel.zg (30218f498402), then less-sure.zg (7ba348a01b6e), then clock-2500.zg (7477163ba2c2).
+- STATE: nothing is running or waiting. 40 of 50 practice runs used, none of them in session 6 (only score, compare, verify).
+- SET 2: 512 new questions, on Kaggle. All three runs are complete, with the same questions and settings (`run show`).
+  95 % intervals in brackets:
+  | Model | Run | Right (final) | Loops | Finished answers |
+  |---|---|---|---|---|
+  | original | 20261227-132620-generate-base | 7.0 % (4.9-9.2) | 93.0 % (90.8-95.1) | 36 |
+  | clock-2500 | 20261227-132624-generate-7477163ba2c2 | 55.3 % (51.0-59.6) | 18.8 % (15.4-22.1) | 416 |
+  | clock-calm | 20261227-132628-generate-6987882ea4cd | 54.5 % (50.0-58.8) | 12.5 % (9.8-15.4) | 448 |
+  Question by question (`compare`):
+  - clock-2500 against the original: right +48.2 points (+43.9 to +52.5), loops -74.2 (-77.9 to -70.5).
+  - clock-calm against the original: right +47.5 points (+43.2 to +51.8), loops -80.5 (-83.8 to -77.0).
+  - clock-2500 against clock-calm: right +0.8 points (-2.9 to +4.5, may be chance), loops +6.2 (+2.7 to +9.6, real).
+- WHY clock-2500, by the rules in README.md:
+  1. Both finalists could be frozen: more right answers than the original with the interval above zero; neither is out by the
+     damage check (broken: original 10 of 40, clock-2500 1, clock-calm 2); and four edits in a row after clock-2500 brought no
+     more right answers (sharp, flat, calm, restart).
+  2. Right answers on set 2 count first: clock-2500 has 283 of 512, clock-calm 279. Loops count only if the share of right
+     answers is the same, and it isn't.
+  3. THE WEAK POINT OF THIS CHOICE: the lead of 4 questions may be chance, while clock-calm really loops less. If "the same share"
+     means "the same within chance", clock-calm (6987882ea4cd) wins. I kept to the words of the rule, because I had read it that
+     way before set 2 existed (run 26: clock-2500 stayed the best against clock-flat, though its lead in right answers might be
+     chance and clock-flat really looped less). Changing the reading now would be choosing the rule by its result. The owner is
+     told about this and can decide otherwise.
+  4. No reason by the rules, but it fits: clock-2500 was also a little ahead on e2 (39 to 37 right) and g1 (154 to 150), each
+     time within chance.
+- HOW TO READ THE GAIN: the original seldom gets as far as a final answer. In the line "whole" of `score` (as I understand it, the
+  thinking counts there too) it has 27.7 % right (23.8-31.6), clock-2500 55.3 %. So a good part of the 48 points is that the
+  model now finishes and writes its answer down. Quote the numbers of set 2, not the 60 % of e2 and g1: those two were used
+  for choosing.
+- KNOWN FLAWS of the frozen model:
+  - It gives some everyday answers twice (7 of 40, clock-calm 5), with a second </think> in between; the original never did. Two
+    tries to repair it failed their check (clock-once, clock-quiet), see "A FIX BEFORE SET 2" with two ideas for going on.
+  - Nearly one answer in five still loops or hits the token limit (96 of 512 on set 2).
   - A very long answer (story of 2,500 words) ends in a loop, in the original too.
-- About set 2: drawn without p1, e1, e2, f1 and g1. The 400 questions of the owner's first run (20261222-191811) could not be left
-  out, because in my mode `pick --without` takes only files in edits/. So some of them may be in set 2. The owner knows.
+- NEXT: nothing more for the frozen model. If the owner wants a second version, I would do this:
+  1. Fewer loops alone won't bring more right answers now: clock-calm finishes 32 more answers than clock-2500 on set 2 and has 4
+     fewer right. At least 133 of the 416 finished answers of clock-2500 are wrong, so look there: slips in calculation, misread
+     questions. Read them in the runs on e2 and g1, not in set 2.
+  2. Repair the double answers, starting from clock-calm (ideas a and b in "A FIX BEFORE SET 2"), then e2, g1 and the damage check.
+  3. Confirm on a NEW set (`pick` with a new seed, --without edits/set2.jsonl as well). Set 2 is used up, since it chose this model.
+  10 practice runs are left; whether they may be used after the freeze is for the owner to say.
+- About set 2: I have read neither set2.jsonl nor the answers to it. The coding session checked that it shares no question with the
+  owner's first run (20261222-191811) or with p1, e1, e2, f1 and g1.
 
 ## SESSION 5 in detail (2026-12-26 and 2026-12-27)
 - Owner's dates: choose the two finalists by the evening of 27 December, set 2 and the damage check run that night, freeze on 28
@@ -436,6 +461,8 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
 - Every `generate` and every `record` costs 1 practice run, whatever the size. All else is free, also
   --resume. 64 questions on the GPU take about 10 to 40 minutes.
 - `job make` counts as a practice run at once, before the job is sent. `job push` and `job fetch` are for the owner only.
+- `compare A B` prints B minus A. `run show` prints settings and the hash of the questions, so it shows whether two runs may be
+  compared. `verify <release>` rebuilds a release and compares it with its record. All three are free.
 - `contrib` also takes a row or column of any tensor of the recorded model as the vector. With one layer it shows only the
   MLP neurons, not the level of the residual stream.
 - A check that paid off: record an edit on short texts first (1 run, a few minutes) and compare what its block adds in the
@@ -476,3 +503,4 @@ loop-breaker on e1 10 of 16 loop or hit the limit, 5 of 16 right.
 - Session 4: "Start the session.", "Go on" and, after the deadline test (run 24) had been stopped by low memory: "Go on. Finish the current test, then write your notes and end the session. Don't start another test."
 - Session 5: "Start the session. Choose your finalists by the evening of 27 December, so that set 2 and the damage check can run that night. The final edit is frozen on 28 December."; "Go on. Set 2 will run on Kaggle tonight, not on this laptop. First finish the tests you planned for today. Then choose your two finalists and run the damage check here. Then draw set 2, prepare three Kaggle jobs for it with --max-minutes 300 (the original model and both finalists), write your notes and end the session."; "Stop the current test now and don't start another one. I'll tell you when to go on." (the coding session then stopped run 26, because of the laptop's noise); after a restart: "Start the session. The last test was stopped on purpose because of the noise. Go on with today's plan from your notes."; and, after a stop for low memory: "Go on".
 - The coding session checked set 2 by counting: it shares no question with run 20261222-191811, nor with e1, e2, f1, g1 or p1.
+- Session 6 (28 December): "Start the session. The three Kaggle jobs are finished and fetched. Choose the final edit by the rules in edits/README.md and write down your reasons. Then tell me its release id, write your notes and end the session."
