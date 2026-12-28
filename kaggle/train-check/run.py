@@ -1,4 +1,4 @@
-# Runs on 2 x T4. Can they train this model? (Plan 6, Task 1)
+# Runs on 2 x T4. Can they train this model?
 # Step 3: seconds and memory per example at four lengths, on made-up text, with
 # 64 random columns of the first layer's down_proj as places. GPU 0 uses the plain
 # PyTorch code, GPU 1 the faster package fla.

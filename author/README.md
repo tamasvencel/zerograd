@@ -1,6 +1,6 @@
 # Sessions in which Claude writes weights
 
-In these sessions Claude can run `zerograd` and write files in `edits/`, and nothing else. It doesn't see the rest of the project, its own memory, or the internet. Everything zerograd shows it is logged in `logs/exposure.jsonl`.
+In these sessions Claude can run `zerograd` and write files in `edits/`, and nothing else. It doesn't see the rest of the project, its own memory, or the internet. Everything zerograd shows it is logged in `logs/exposure.jsonl`. That file and most question files quote questions of the datasets, so git holds `logs/commands.jsonl` and `edits/questions.json` instead.
 
 `zerograd` below means `target\engine\release\zerograd.exe`, made by `build-engine.cmd`. Run everything from the project folder, in a normal terminal.
 
@@ -60,7 +60,7 @@ If a run didn't finish everything, going on with `--resume` costs no practice ru
 
        zerograd author stop
 
-3. Commit `edits/`, `releases/`, `runs/` and `logs/`.
+3. Run `python tools/record/public_record.py`, then commit `edits/`, `releases/`, `runs/` and `logs/`.
 
 If Claude prepared a Kaggle job, send it now: `zerograd job push <run-id>`, later `zerograd job fetch <run-id>`. Both only work with author mode off. If Kaggle stopped the job, `zerograd job fetch <run-id> --unfinished` keeps the answers it has.
 

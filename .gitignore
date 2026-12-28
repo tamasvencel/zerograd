@@ -8,9 +8,6 @@ tools/.venv-ref/
 tools/.venv-score/
 tools/.venv-report/
 third_party/
-spikes/*/build.log
-spikes/*/run.out
-spikes/*/run.err
 __pycache__/
 runs/*/*.safetensors
 runs/*/*.jsonl
@@ -18,5 +15,10 @@ runs/*/*.state.pt
 runs/*/job/
 logs/author-mode
 logs/exposure.lock
+# These quote questions of GSM8K and MATH. In git instead: logs/commands.jsonl and
+# edits/questions.json, made by tools/record/public_record.py.
+logs/exposure.jsonl
+edits/*.jsonl
+!edits/damage.jsonl
 data/*
 !data/manifest.json

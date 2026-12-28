@@ -1,1 +1,0 @@
-{ "slug": "zerograd-gpu-check", "gpu": true, "source": false, "inputs": ["zerograd-build-llama", "zerograd-build-rust", "zerograd-reference"], "timeout": 2400 }

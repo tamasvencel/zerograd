@@ -64,7 +64,7 @@ v̂ is v scaled to length 1. With `remove`, strength 1.0 takes the direction out
 
 ## How the final edit is chosen
 
-Fixed by the owner before the first session. These are rules, not advice on what to edit.
+Fixed by the owner on 23 December 2026, before the first session, and added to this page on 25 December. These are rules, not advice on what to edit.
 
 - **Goal:** the model should answer more questions correctly and loop less.
 - **Better means more right answers.** With the same share of right answers, fewer loops win, and after that fewer changed weights.

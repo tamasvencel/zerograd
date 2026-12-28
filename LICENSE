@@ -20,3 +20,7 @@ that licence gives you:
   (MIT or Apache License 2.0, as you choose).
 - The files in releases/ are made from the model Qwen3.5-0.8B by the Qwen team
   (Apache License 2.0). The original model is not part of this repository.
+  They are changed: every release.json says how many weights differ, and the
+  edit.zg next to it says which ones and why.
+- The practice and test questions come from GSM8K, MATH, MATH-500 and IFEval.
+  They are not part of this repository; tools/data/prepare.py downloads them.

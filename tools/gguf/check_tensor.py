@@ -8,7 +8,7 @@ and with --diff the number of elements whose stored bits differ from the other
 file. Element (r, c) of a [rows, cols] weight is flat index r * cols + c in both
 safetensors and GGUF (GGUF lists the shape reversed: ne0 = cols, ne1 = rows).
 
-Plan 1, Task 11 (spike S4). Reads with llama.cpp's own gguf-py (GGUFReader).
+Reads with llama.cpp's own gguf-py (GGUFReader).
 """
 
 import argparse

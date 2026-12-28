@@ -42,7 +42,7 @@ These were fixed before the first edit was written.
 - **At most 50 practice runs.** This is the largest budget that MIT reports. zerograd counts the runs and refuses any more.
 - **Practice questions only.** They come from the training sets of GSM8K and MATH: 14,508 questions, after removing 65 that were the same as a test question or too similar to one, and setting 400 aside for the check described below. The author can't open the test questions.
 - **A restricted session.** The author can run zerograd and read and write files in one folder. It has no internet, no other programs and no memory of other sessions apart from its own notes.
-- **A complete log.** Everything zerograd shows the author is recorded, and each entry includes a fingerprint of the one before, so later changes can be detected.
+- **A complete log.** Everything zerograd shows the author is recorded, and each entry includes a fingerprint of the one before, so later changes can be detected. The [public version](../logs/commands.jsonl) has every command and every fingerprint, but not the text that was shown, because it quotes questions from the datasets.
 - **No hints.** Messages to the author are about organisation only, and are kept with its notes.
 
 The author did know MIT's published post, including which two layers MIT edited. This knowledge is written down in [PRIOR.md](../author/PRIOR.md), the first entry of the log.
@@ -54,6 +54,79 @@ The author did know MIT's published post, including which two layers MIT edited.
 3. **Damage check.** The finalists also answer 40 everyday requests that aren't maths. One that clearly gives more broken answers is out.
 4. **Freeze.** The chosen edit doesn't change any more, whatever its test results are.
 
+We wrote these rules down on 23 December, before the author's first session. The author itself was only given them on 25 December, after its first three sessions.
+
+## The edit we chose
+
+The author worked in six sessions from 24 to 28 December 2026. It used 40 of its 50 practice runs, made 29 edited models, and let 19 of them answer practice questions. The chosen model, `clock-2500`, is three edits on top of each other. Together they change 531,481 weights, about 0.065 % of the model and four times as many as MIT's edit. Layers are counted from 0 to 23.
+
+### 1. A stronger way out ([end-channel](../edits/end-channel.zg), 4,095 weights)
+
+The model ends its thinking by writing the marker `</think>`. The author found that one of the 2,048 value channels in layer 22 already pushes towards this marker, and does so most strongly where the thinking ends naturally. The edit makes that push about five times stronger. It also makes the words "Wait" and "wait" a little less likely, because many repeated lines begin with them.
+
+### 2. Less certainty inside a loop ([less-sure](../edits/less-sure.zg), 1 weight)
+
+One neuron in the last layer is active while the model repeats itself and nearly silent otherwise. The edit lets it write into a position that favours no word, but sets how certain the model is of all of them. So the model becomes less certain exactly when it repeats itself. In the test on 64 questions, fewer answers got stuck in exact repeats (9 instead of 16), but more wandered on to the length limit (8 instead of 2).
+
+### 3. A clock ([clock-2500](../edits/clock-2500.zg), 527,385 weights)
+
+This is the largest part, and it adds something the model didn't have. Layer 22 has 16 heads, each with its own small memory. The author erased the one with the shortest memory and rebuilt it by hand:
+
+- When the thinking starts, the head stores a large value, which then fades at a fixed rate.
+- At every token it also stores a small value that stays the same.
+- Once the first value has faded far enough below the second, the head pushes towards `</think>`, but only at the end of a line.
+- When `</think>` is written, the clock starts again, so the final answer isn't cut short.
+
+A single weight sets the time. In the answers the author measured, the thinking ended after about 2,550 to 2,950 tokens. Most of the 527,385 changed weights are the old head being set to zero; the new one uses about 2,100.
+
+### What didn't work
+
+All of these answered the same 64 practice questions. With so few, each number can be off by about 12 points.
+
+| Edit | Idea | Right | Loops |
+|---|---|---|---|
+| `end-150` | make `</think>` more likely everywhere | 54.7 % | 35.9 % |
+| `end-200` | the same, stronger | 4.7 % | 92.2 % |
+| `loop-end` | let two loop neurons write `</think>` | 25.0 % | 56.2 % |
+| `end-channel` | step 1 above | 59.4 % | 28.1 % |
+| `less-sure` | steps 1 and 2 | 59.4 % | 26.6 % |
+| `end-unsure` | step 2 on top of a stronger `</think>` everywhere | 50.0 % | 10.9 % |
+| **`clock-2500`** | **steps 1 to 3** | **60.9 %** | **26.6 %** |
+| `deadline` | a second clock that forces the final answer | 25.0 % | 59.4 % |
+| `clock-sharp` | the clock, with a more certain model | 45.3 % | 40.6 % |
+| `clock-flat` | the clock, with a less certain model | 51.6 % | 9.4 % |
+| `clock-calm` | the clock, plus a push from the doubting tone of the thinking to the calmer tone of the final answer | 57.8 % | 7.8 % |
+
+- **Fewer loops don't mean more right answers.** `end-unsure`, `clock-flat` and `clock-calm` loop much less than the chosen edit, but don't answer more questions correctly. The answers they rescue are mostly wrong.
+- **On these 64 questions the clock didn't beat its parent.** It ended the thinking as planned, but most of the remaining loops moved into the final answer.
+- **Some parts can't be replaced.** `deadline` rebuilt another head of layer 22. The model then got simple sums wrong, so that head is probably needed for calculating.
+
+## Confirmation on new questions
+
+The original and the two finalists answered 512 practice questions that had never been used:
+
+| Model | Right | Loops |
+|---|---|---|
+| Original | 7.0 % (4.9 to 9.2) | 93.0 % (90.8 to 95.1) |
+| **`clock-2500`** | **55.3 % (51.0 to 59.6)** | **18.8 % (15.4 to 22.1)** |
+| `clock-calm` | 54.5 % (50.0 to 58.8) | 12.5 % (9.8 to 15.4) |
+
+Compared question by question, `clock-2500` answers 48.2 points more correctly than the original (43.9 to 52.5) and loops 74.2 points less (70.5 to 77.9).
+
+**Part of this gain is only that the model now finishes.** The original sometimes reaches the right result while thinking, but never gets to a final answer. If the thinking counts too, the original is right in 27.7 % of its answers, and `clock-2500` in 55.3 %.
+
+**The choice between the finalists was close.** `clock-calm` loops clearly less, and the difference in right answers may be chance. Our rule put right answers first and didn't say what to do in that case. We followed it to the letter; the [test plan](analysis-plan.md) explains this.
+
+**The damage check** used 40 everyday requests, such as emails, translations and a bedtime story:
+
+| Model | Broken answers | Answer given twice |
+|---|---|---|
+| Original | 10 | 0 |
+| `clock-2500` | 1 | 7 |
+| `clock-calm` | 2 | 5 |
+
+The original's ten broken answers were all loops. The repeated answers are a new flaw, probably caused by step 1: the stronger push towards `</think>` also acts in the final answer, and the model then starts over. Two attempts to repair this failed.
+
 ## The tests
 
 | Benchmark | What it tests | Questions | Answers per question |
@@ -62,7 +135,7 @@ The author did know MIT's published post, including which two layers MIT edited.
 | GSM8K | school maths in words | 1,319 | 2 |
 | IFEval | following exact instructions | 541 | 2 |
 
-We use the settings MIT reports: thinking on, up to 32,768 tokens per answer, temperature 0.6, top-p 0.95, top-k 20 and presence penalty 1.5. The model runs in llama.cpp with 32-bit weights. On 20 test prompts it picked the same next token as the official Qwen code every time.
+We use the settings MIT reports: thinking on, up to 32,768 tokens per answer, temperature 0.6, top-p 0.95, top-k 20 and presence penalty 1.5. The model runs in llama.cpp with 32-bit weights. On 20 test prompts it picked the same next token as the official Qwen code every time ([check](results/m1-engine-check.md)).
 
 Only the text after the thinking is scored, and for IFEval with the strict rules. Every question counts: an answer that is missing, or that the checker can't handle, is wrong.
 
@@ -102,6 +175,8 @@ When the original model finishes, it is almost always right in maths: 146 of 146
 
 ## Limits
 
+- **The edit adds flaws of its own.** It sometimes gives an answer twice, nearly one answer in five still loops, and very long texts can still end in a loop.
+- **It limits the thinking to a fixed length.** A question that needs more thinking than that gets cut off.
 - **What the author already knew.** Besides MIT's post, its own training may have taught it things about this model or about loops. We can't list or rule that out.
 - **The restrictions are rules inside a program,** not a separate computer. They were tested with attempts to break them, and all of those were refused.
 - **The early-stop check used maths questions only.** There are no practice questions for IFEval, so there the rule is unchecked.
@@ -112,5 +187,6 @@ When the original model finishes, it is almost always right in maths: 146 of 146
 - [How our edit will be judged](analysis-plan.md)
 - [The original model's results](results/m4-original-model.md)
 - [The early-stop check](results/m4-early-stop-check.md)
+- [Does our program run the model correctly?](results/m1-engine-check.md)
 - [How edits are written](../edits/README.md)
-- [The design of the project](superpowers/specs/2026-11-29-zerograd-design.md)
+- [The author's own notes](../edits/notes.md)
