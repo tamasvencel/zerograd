@@ -2,14 +2,16 @@
 
 **Changing how a language model behaves by editing its weights by hand.** An AI (Claude) studies a small model, decides which of its numbers to change, and gives a reason for every change. There is no training and there are no gradients, hence the name.
 
-[Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) is a small model that thinks before it answers. On maths questions it usually gets stuck: it repeats itself until it runs out of space. We edited 531,481 of its weights (about 0.065 %) to stop that. On 512 practice questions that were not used while making the edit:
+[Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) is a small model that thinks before it answers. On maths questions it usually gets stuck: it repeats itself until it runs out of space. We edited 531,481 of its weights (about 0.065 %) to stop that. On MATH-500, a public benchmark of 500 competition maths questions, with four answers per question:
 
-| | Original | Edited |
-|---|---|---|
-| Right answers | 7.0 % | **55.3 %** |
-| Answers that end in a loop | 93.0 % | **18.8 %** |
+| | Original | Edited | Difference |
+|---|---|---|---|
+| Right answers | 7.3 % | **54.5 %** | +47.2 points (43.9 to 50.6) |
+| Answers that loop or reach the length limit | 92.7 % | **24.2 %** | -68.5 points (-71.3 to -65.5) |
 
-The 95 % intervals are at most 4.3 points to either side. Part of the gain is that the model now finishes: in some answers the original reaches the right result while thinking, but never gets to a final answer. The [report](docs/report.md) has the details, and the [test plan](docs/analysis-plan.md) fixes how the edit is judged on public benchmarks.
+![Right answers on MATH-500](docs/results/final/right.png)
+
+The numbers in brackets are 95 % intervals. Claude never saw these questions, and the [test plan](docs/analysis-plan.md) was fixed before the test began. Part of the gain is that the model now finishes: in some answers the original reaches the right result while thinking, but never gets to a final answer. The [report](docs/report.md) has the details.
 
 ## The idea
 
@@ -25,7 +27,7 @@ It consists of three small text files, applied one after the other:
 2. **[Less certainty inside a loop](edits/less-sure.zg).** One neuron is active while the model repeats itself. Changing a single weight lets it lower the model's certainty at exactly those moments.
 3. **[A clock](edits/clock-2500.zg).** One of the model's small memory units is erased and rebuilt by hand as a timer. It starts when the thinking starts, and after roughly 2,500 to 3,000 tokens it pushes the model to finish at the next line end.
 
-**Known flaws.** Nearly one answer in five still loops. In 7 of 40 everyday requests the edited model gave its answer twice, which the original never did. And a question that needs very long thinking gets cut off.
+**Known flaws.** On MATH-500, about one answer in four still loops or reaches the length limit. The edited model often starts its answer over: in 7 of 40 everyday requests it gave the answer twice, which the original never did. And a question that needs very long thinking gets cut off.
 
 ## How an edit is made
 

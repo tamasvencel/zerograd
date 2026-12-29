@@ -18,7 +18,7 @@ In these sessions Claude can run `zerograd` and write files in `edits/`, and not
 
        python author/start.py
 
-   It uses Opus 5.6 at max effort, which costs a lot of usage. Check `/usage` first.
+   It uses Opus 5.6 at max effort.
 
 Type `Start the session.` as the first message, and later only things that aren't hints. The owner's messages go into `edits/notes.md`.
 

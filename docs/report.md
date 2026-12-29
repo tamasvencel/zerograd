@@ -150,6 +150,26 @@ Only the text after the thinking is scored, and for IFEval with the strict rules
 
 **Intervals.** Both models answer the same questions, so we compare them question by question. The 95 % intervals come from drawing the questions again 10,000 times with replacement. By our simulation, a gain of about 2 to 2.5 points over the original on MATH-500 or GSM8K, and 4 to 4.5 points on IFEval, would be noticed 8 times out of 10.
 
+## The result
+
+The edit was frozen on 28 December. After that it answered MATH-500 once, four times per question:
+
+| MATH-500 | Original | Our edit | Difference |
+|---|---|---|---|
+| Loops | 92.7 % | **24.2 %** | -68.5 points (-71.3 to -65.5) |
+| Right | 7.3 % | **54.5 %** | +47.2 points (43.9 to 50.6) |
+
+![Share of answers that loop or reach the token limit](results/final/loops.png)
+
+**The question that decides is answered with yes:** our edit loops less often than the original, and the interval lies far below zero. Accuracy rises as well, so the edit doesn't just make the model stop.
+
+- **It fits the practice result.** On the 512 new practice questions the edit was right in 55.3 % and looped in 18.8 %. MATH-500 is harder than that mix, which also has easy school questions, so somewhat more loops were to be expected.
+- **More answers also means more wrong ones.** The original finished 146 of 2,000 answers, and all of them were right. The edited model finished 1,515, and 71.3 % of those were right.
+- **The end marker is often written again.** In 989 of the 1,515 finished answers, `</think>` appears more than once: the model finishes its thinking, begins the answer, and starts over. Only the text after the last marker is scored.
+- **Next to MIT's edit.** MIT reports 48.1 % right and 33.1 % loops for its edited model. Those numbers come from MIT's own test and an edit a quarter of the size of ours, so this isn't a direct comparison.
+
+[All numbers](results/final/report.md)
+
 ## Stopping loops early
 
 Most of the original model's answers run to the length limit, and that takes most of the computing time. zerograd can stop an answer once at least 90 % of its last 2,048 tokens belong to 16-token sequences that already appeared earlier in the answer. This is only fair if such an answer would never have finished.
@@ -177,7 +197,8 @@ When the original model finishes, it is almost always right in maths: 146 of 146
 
 ## Limits
 
-- **The edit adds flaws of its own.** It sometimes gives an answer twice, nearly one answer in five still loops, and very long texts can still end in a loop.
+- **The edit adds flaws of its own.** It often starts an answer over, about one answer in four on MATH-500 still loops, and very long texts can still end in a loop.
+- **The edit was tested on one benchmark.** We have not measured it on GSM8K and IFEval, so we can't say how it changes school maths or following instructions there.
 - **It limits the thinking to a fixed length.** A question that needs more thinking than that gets cut off.
 - **What the author already knew.** Besides MIT's post, its own training may have taught it things about this model or about loops. We can't list or rule that out.
 - **The restrictions are rules inside a program,** not a separate computer. They were tested with attempts to break them, and all of those were refused.
