@@ -111,6 +111,8 @@ The original and the two finalists answered 512 practice questions that had neve
 | **`clock-2500`** | **55.3 % (51.0 to 59.6)** | **18.8 % (15.4 to 22.1)** |
 | `clock-calm` | 54.5 % (50.0 to 58.8) | 12.5 % (9.8 to 15.4) |
 
+![Share of answers that loop or reach the token limit](results/practice-set-2/loops.png)
+
 Compared question by question, `clock-2500` answers 48.2 points more correctly than the original (43.9 to 52.5) and loops 74.2 points less (70.5 to 77.9).
 
 **Part of this gain is only that the model now finishes.** The original sometimes reaches the right result while thinking, but never gets to a final answer. If the thinking counts too, the original is right in 27.7 % of its answers, and `clock-2500` in 55.3 %.
@@ -187,6 +189,7 @@ When the original model finishes, it is almost always right in maths: 146 of 146
 - [How our edit will be judged](analysis-plan.md)
 - [The original model's results](results/m4-original-model.md)
 - [The early-stop check](results/m4-early-stop-check.md)
+- [All numbers of the check on 512 new questions](results/practice-set-2/report.md)
 - [Does our program run the model correctly?](results/m1-engine-check.md)
 - [How edits are written](../edits/README.md)
 - [The author's own notes](../edits/notes.md)
