@@ -27,6 +27,8 @@ It consists of three small text files, applied one after the other:
 2. **[Less certainty inside a loop](edits/less-sure.zg).** One neuron is active while the model repeats itself. Changing a single weight lets it lower the model's certainty at exactly those moments.
 3. **[A clock](edits/clock-2500.zg).** One of the model's small memory units is erased and rebuilt by hand as a timer. It starts when the thinking starts, and after roughly 2,500 to 3,000 tokens it pushes the model to finish at the next line end.
 
+**A simpler way exists.** The model has a built-in switch that turns its thinking off. With it, the original loops in 20.1 % of its answers on MATH-500, slightly less than with our edit. Which of the two answers more questions correctly isn't known yet. So the edit shows what can be done by changing weights by hand, not that this is the best way to stop loops.
+
 **Known flaws.** On MATH-500, about one answer in four still loops or reaches the length limit. The edited model often starts its answer over: in 7 of 40 everyday requests it gave the answer twice, which the original never did. And a question that needs very long thinking gets cut off.
 
 ## How an edit is made

@@ -166,6 +166,7 @@ The edit was frozen on 28 December. After that it answered MATH-500 once, four t
 - **It fits the practice result.** On the 512 new practice questions the edit was right in 55.3 % and looped in 18.8 %. MATH-500 is harder than that mix, which also has easy school questions, so somewhat more loops were to be expected.
 - **More answers also means more wrong ones.** The original finished 146 of 2,000 answers, and all of them were right. The edited model finished 1,515, and 71.3 % of those were right.
 - **The end marker is often written again.** In 989 of the 1,515 finished answers, `</think>` appears more than once: the model finishes its thinking, begins the answer, and starts over. Only the text after the last marker is scored.
+- **The model's own switch stops loops at least as well.** With its thinking switched off, the original looped in 20.1 % of its answers (17.3 to 23.1), which is 4.2 points less than our edit (1.0 to 7.3). This is based on the first two answers to each question. The run was planned with four, but it reached our limit of computing time after 1,248 of 2,000 answers. We only score complete runs, so we can't say yet which of the two answers more questions correctly. Until then, our result shows that the edit works, not that it is better than the switch.
 - **Next to MIT's edit.** MIT reports 48.1 % right and 33.1 % loops for its edited model. Those numbers come from MIT's own test and an edit a quarter of the size of ours, so this isn't a direct comparison.
 
 [All numbers](results/final/report.md)
