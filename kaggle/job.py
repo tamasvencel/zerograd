@@ -35,6 +35,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -49,7 +50,9 @@ OUT = ROOT / "reference" / "kaggle"
 SOURCE_PATHS = ["Cargo.toml", "Cargo.lock", "crates", "edits", "releases/16fe4690ef1b", "models/base.json", "vendor", "kaggle", "tools/train"]
 MAX_SCRIPT = 1_000_000  # characters; Kaggle refuses bigger scripts
 MAX_BYTES = 700_000  # of a job's files inside the script, as in crates/zerograd/src/job.rs
-INPUTS = "zerograd-inputs"  # the private dataset for large files
+# The private dataset for large files. Sending a job replaces its content, so a second job
+# that is sent while the first still waits needs another one.
+INPUTS = os.environ.get("ZEROGRAD_INPUTS", "zerograd-inputs")
 
 
 def run_kaggle(*args: str) -> subprocess.CompletedProcess:
